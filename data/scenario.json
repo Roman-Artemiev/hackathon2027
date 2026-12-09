@@ -1,0 +1,120 @@
+{
+  "id": "santa-dc-xmas-eve",
+  "title": "Christmas Eve, 02:58. Santa's data center, Prague-1.",
+  "seed": 1207,
+  "site": "Prague-1",
+  "incident": {
+    "id": "INC-1207",
+    "name": "Payments API not responding",
+    "startedAt": "2026-12-24T03:00:00Z"
+  },
+  "snapshots": {
+    "before": { "id": "4821", "takenAt": "2026-12-23T23:00:00Z" },
+    "after": { "id": "4822", "takenAt": "2026-12-24T03:00:00Z" }
+  },
+  "devices": [
+    { "hostname": "EDGE-RTR-1", "kind": "router", "rack": "R0", "ip": "10.0.0.1", "uplink": null },
+    { "hostname": "FW-1", "kind": "firewall", "rack": "R0", "ip": "10.0.0.2", "uplink": "EDGE-RTR-1" },
+    { "hostname": "CORE-1", "kind": "core", "rack": "R0", "ip": "10.0.0.3", "uplink": "FW-1" },
+    { "hostname": "SW-01", "kind": "tor", "rack": "R1", "ip": "10.1.0.1", "uplink": "CORE-1" },
+    { "hostname": "SW-02", "kind": "tor", "rack": "R2", "ip": "10.2.0.1", "uplink": "CORE-1" },
+    { "hostname": "SW-03", "kind": "tor", "rack": "R3", "ip": "10.3.0.1", "uplink": "CORE-1" },
+    { "hostname": "SW-05", "kind": "tor", "rack": "R5", "ip": "10.5.0.1", "uplink": "CORE-1" },
+    { "hostname": "SW-14", "kind": "tor", "rack": "R7", "ip": "10.7.0.1", "uplink": "CORE-1" },
+    { "hostname": "web-01", "kind": "server", "rack": "R1", "ip": "10.1.0.11", "uplink": "SW-01" },
+    { "hostname": "web-02", "kind": "server", "rack": "R2", "ip": "10.2.0.11", "uplink": "SW-02" },
+    { "hostname": "app-3-01", "kind": "server", "rack": "R3", "ip": "10.3.0.11", "uplink": "SW-03" },
+    { "hostname": "srv-5-02", "kind": "server", "rack": "R5", "ip": "10.5.0.12", "uplink": "SW-05" },
+    { "hostname": "db-7-01", "kind": "server", "rack": "R7", "ip": "10.7.0.11", "uplink": "SW-14" }
+  ],
+  "changes": [
+    {
+      "id": "chg-001",
+      "hostname": "SW-14",
+      "at": "2026-12-24T02:58:00Z",
+      "author": "j.novak",
+      "ticket": null,
+      "section": "ip access-list PROD-IN",
+      "summary": "ACL line 40 flipped from permit to deny for 10.7.0.0/24 port 5432",
+      "diff": [
+        { "line": 38, "op": " ", "text": "permit tcp 10.2.0.0/16 any" },
+        { "line": 39, "op": " ", "text": "permit tcp 10.3.0.0/16 any" },
+        { "line": 40, "op": "-", "text": "permit tcp any 10.7.0.0/24 eq 5432" },
+        { "line": 40, "op": "+", "text": "deny tcp any 10.7.0.0/24 eq 5432" },
+        { "line": 41, "op": " ", "text": "permit icmp any any" }
+      ],
+      "blocks": { "dstPrefix": "10.7.0.0/24", "port": 5432 }
+    },
+    {
+      "id": "chg-002",
+      "hostname": "SW-03",
+      "at": "2026-12-24T02:40:00Z",
+      "author": "m.kral",
+      "ticket": "NET-882",
+      "section": "vlan 230",
+      "summary": "Added VLAN 230 for new staging hosts",
+      "diff": [
+        { "line": 12, "op": "+", "text": "vlan 230" },
+        { "line": 13, "op": "+", "text": " name staging-elves" }
+      ],
+      "blocks": null
+    },
+    {
+      "id": "chg-003",
+      "hostname": "FW-1",
+      "at": "2026-12-24T01:50:00Z",
+      "author": "automation",
+      "ticket": "NET-870",
+      "section": "object-group CDN",
+      "summary": "Refreshed CDN IP object group",
+      "diff": [{ "line": 210, "op": "+", "text": "network-object 104.16.0.0/13" }],
+      "blocks": null
+    }
+  ],
+  "alertGroups": [
+    {
+      "device": "web-01",
+      "target": "db-7-01",
+      "service": "payments-api",
+      "kind": "timeout",
+      "severity": "critical",
+      "message": "connect timeout to db-7-01:5432",
+      "count": 180,
+      "startOffsetSec": 0,
+      "spreadSec": 540
+    },
+    {
+      "device": "web-02",
+      "target": "db-7-01",
+      "service": "checkout-web",
+      "kind": "timeout",
+      "severity": "critical",
+      "message": "upstream payments-db unreachable",
+      "count": 140,
+      "startOffsetSec": 15,
+      "spreadSec": 520
+    },
+    {
+      "device": "db-7-01",
+      "target": null,
+      "service": "payments-db",
+      "kind": "cpu",
+      "severity": "warning",
+      "message": "connection retries spiking, CPU 94%",
+      "count": 150,
+      "startOffsetSec": 40,
+      "spreadSec": 500
+    },
+    {
+      "device": "srv-5-02",
+      "target": null,
+      "service": "log-shipper",
+      "kind": "disk",
+      "severity": "warning",
+      "message": "/var/log 97% full",
+      "count": 30,
+      "startOffsetSec": 90,
+      "spreadSec": 450
+    }
+  ]
+}
