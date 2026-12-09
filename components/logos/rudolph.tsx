@@ -31,7 +31,7 @@ export const MOODS: Record<Mood, Spec & { label: string; note: string }> = {
 
 const LX = 98;
 const RX = 142;
-const EY = 180;
+const EY = 166;
 
 function Eyes({ mood, f }: { mood: Mood; f: string }) {
   const line = { stroke: f, strokeWidth: 6, strokeLinecap: "round" as const, fill: "none" };
@@ -133,20 +133,22 @@ export function Rudolph({ mood = "idle", className }: { mood?: Mood; className?:
     <svg viewBox="0 0 240 260" className={className} aria-hidden>
       <rect x="20" y="20" width="200" height="200" rx="52" fill={tile} />
       {/* ears */}
-      <path d="M72 170 Q46 160 24 148 Q38 184 74 202 Z" fill={PAGE} />
-      <path d="M168 170 Q194 160 216 148 Q202 184 166 202 Z" fill={PAGE} />
+      <path d="M70 158 Q44 138 28 112 Q34 156 72 184 Z" fill={PAGE} />
+      <path d="M170 158 Q196 138 212 112 Q206 156 168 184 Z" fill={PAGE} />
       {/* head, runs off the bottom of the tile */}
-      <circle cx="120" cy="190" r="55" fill={PAGE} />
+      <circle cx="120" cy="178" r="58" fill={PAGE} />
       {/* hat cone, tip flops right */}
       <path
-        d="M64 136 C 70 96, 94 58, 128 46 C 148 40, 170 46, 182 62 C 166 60, 152 66, 150 80 C 162 98, 172 118, 176 136 Z"
+        d="M76 120 C 86 88, 102 62, 126 52 C 144 46, 162 50, 174 62 C 160 62, 150 68, 148 80 C 158 94, 164 108, 166 120 Z"
         fill={PAGE}
       />
       {/* hat band, outlined in tile color so it separates from head and cone */}
-      <rect x="54" y="128" width="132" height="24" rx="12" fill={PAGE} stroke={tile} strokeWidth={5} />
-      <circle cx="190" cy="64" r="11" fill={bell} stroke={tile} strokeWidth={4} />
+      <rect x="60" y="112" width="120" height="22" rx="11" fill={PAGE} stroke={tile} strokeWidth={5} />
+      <circle cx="182" cy="64" r="11" fill={bell} stroke={tile} strokeWidth={4} />
       <Eyes mood={mood} f={tile} />
-      <Mouth mood={mood} f={tile} />
+      <g transform="translate(0 -16)">
+        <Mouth mood={mood} f={tile} />
+      </g>
       {mood === "asleep" && (
         <path d="M44 60 h16 l-16 16 h16 M68 44 h10 l-10 10 h10" stroke={PAGE} strokeWidth={4} fill="none" strokeLinejoin="round" strokeLinecap="round" />
       )}
