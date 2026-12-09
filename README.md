@@ -13,6 +13,8 @@ npm run demo                 # build + start (use this for the pitch)
 
 ## Layout
 
+Open `/backend` (or click **Test backend** in the header) for the API playground: editable requests for health, incidents, test webhooks and the IP Fabric mock, with status codes, timing, raw responses and agent chat. Optional mock/webhook credentials can be entered in the console when configured on the server.
+
 - `data/scenario.json`: the contract (devices, snapshots, changes + diff, alert groups). Change only together.
 - `lib/scenario.ts`: zod schema for the contract.
 - `lib/alerts.ts`: seeded alert storm (same 500 alerts every run).

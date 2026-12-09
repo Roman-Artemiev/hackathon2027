@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { scenario } from "@/lib/scenario";
 import { useScenario } from "@/lib/store";
 
@@ -15,7 +16,8 @@ export function Header() {
         LIVE · IP Fabric snapshot #{scenario.snapshots.before.id} → #{scenario.snapshots.after.id} · Better Stack{" "}
         {scenario.incident.id}
       </span>
-      <span className="ml-auto flex items-center gap-2 font-medium text-alert">
+      <Link href="/backend" className="ml-auto shrink-0 text-xs text-muted-foreground hover:text-foreground">Test backend</Link>
+      <span className="flex items-center gap-2 font-medium text-alert">
         <span className="size-2 rounded-full bg-alert" />
         {alertCount} alerts
       </span>
