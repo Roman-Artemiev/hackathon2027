@@ -19,22 +19,64 @@ const PREV = new Set(["PageUp", "ArrowLeft"]);
 export function LiveApp({ shown, onStep }: { shown: boolean; onStep: (dir: "next" | "prev") => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const step = useRef(onStep);
+  const visible = useRef(shown);
   useEffect(() => {
     step.current = onStep;
-  }, [onStep]);
+    visible.current = shown;
+  }, [onStep, shown]);
+
+  /* Off a live slide the hidden app must never hold the keyboard: its keys start real things (R is
+     the rollback, which opens a real storm first; Space and 1/2/3 drive its steps), and it grabs
+     focus on its own when it loads (the chat box). So: the iframe is inert while hidden, and if
+     focus slips in anyway the deck takes it straight back. */
+  useEffect(() => {
+    if (shown) return;
+    const reclaim = () =>
+      window.setTimeout(() => {
+        if (document.activeElement !== frame.current) return;
+        frame.current?.blur();
+        window.focus();
+      }, 0);
+    reclaim();
+    window.addEventListener("blur", reclaim);
+    const poll = window.setInterval(reclaim, 500);
+    return () => {
+      window.removeEventListener("blur", reclaim);
+      window.clearInterval(poll);
+    };
+  }, [shown]);
 
   /* Same origin, so the deck can listen inside the app. Each load is a new window to listen to. */
   const onLoad = () => {
     const win = frame.current?.contentWindow;
     if (!win) return;
+    const dirOf = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey || e.altKey ? null : NEXT.has(e.key) ? "next" : PREV.has(e.key) ? "prev" : null);
+    /* Hidden: no key reaches the app at all. A window capture listener runs before any of the app's
+       own handlers; the page and arrow keys still move the deck. */
+    win.addEventListener(
+      "keydown",
+      (e) => {
+        if (visible.current) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        const dir = dirOf(e);
+        if (dir) step.current(dir);
+      },
+      { capture: true },
+    );
+    /* Shown: the app keeps its keys, and hands the deck its page keys, and the arrows unless someone
+       is typing in a field (a field with text in it) or the app used them itself. */
     win.addEventListener("keydown", (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const dir = NEXT.has(e.key) ? "next" : PREV.has(e.key) ? "prev" : null;
+      const dir = dirOf(e);
       if (!dir) return;
       if (e.key.startsWith("Arrow")) {
         // The app's own element: duck-typed, it has its own HTMLElement.
         const t = e.target as HTMLElement | null;
-        if (e.defaultPrevented || (typeof t?.closest === "function" && t.closest("input, textarea, select, [contenteditable='true']"))) return;
+        const field = typeof t?.closest === "function" ? t.closest("input, textarea, select, [contenteditable='true']") : null;
+        // Only a field with text in it is being typed in. The guided demo leaves its chat box focused
+        // and empty, and the arrows must still move the deck from there (slide 8 to 9 got stuck).
+        const typing = !!field && ("value" in field ? String((field as HTMLInputElement).value) : (field.textContent ?? "")).length > 0;
+        if (e.defaultPrevented || typing) return;
       }
       e.preventDefault();
       step.current(dir);
@@ -49,6 +91,7 @@ export function LiveApp({ shown, onStep }: { shown: boolean; onStep: (dir: "next
       title="Rudolph, the app"
       onLoad={onLoad}
       aria-hidden={!shown}
+      inert={!shown}
       tabIndex={shown ? 0 : -1}
       className="fixed inset-0 z-[1] size-full border-0 bg-[#0a0a0b]"
       style={{ visibility: shown ? "visible" : "hidden", pointerEvents: shown ? "auto" : "none" }}

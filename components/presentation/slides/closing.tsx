@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- small static sponsor SVGs, as in components/scene/sponsors.tsx */
 
 import type { ReactNode } from "react";
-import { Dim, In, Mark, Nose, Slide, Stamp, Title } from "../parts";
+import { In, Mark, Slide, Stamp } from "../parts";
 import type { SlideDef } from "../types";
 import { Count } from "./closing-parts";
 
@@ -11,63 +11,73 @@ import { Count } from "./closing-parts";
    in five seconds and stays up through Q&A. What Rudolph saves, in time and in money, who it was
    built with, and thank you.
 
-   The value story, each figure checked at its source (December 2026):
-   - Industry: PagerDuty's survey of 500 IT leaders (press release, June 27, 2024,
-     pagerduty.com/newsroom/study-cost-of-incidents): "the average incident takes nearly three hours
-     to resolve (175 minutes) while the estimated cost of downtime is $4,537 per minute, meaning each
-     incident can cost nearly $794,000." Customer-facing incidents.
-   - Rudolph: INC-1207 in the app, storm to verified rollback (mttrSeconds from GET /api/incident,
-     lib/incident/state.ts) under 20s (17s and 19s on the demo runs), the root cause in 4.5s on
-     Grok 4.20 Fast (lib/agent/models.ts), as timed for the pitch.
-   The two are not the same incident, so the slide says hours to seconds, not a multiple, and the
-   money is what is at stake per incident, not a saving we claim. */
+   The value story (December 2026). The claim is a multiple, not an exact time, because how much
+   Rudolph saves depends on how much of an incident goes to finding the cause, which is the part he
+   does in seconds. Resolution gets 1 / (1 - f) times faster when a share f of it was finding the
+   cause: f = 1/2 gives 2x, 2/3 gives 3x, 80% gives 5x. "3x" is the middle of what is reported:
+   - NETSCOUT, Cisco Live 2025 survey of 319 IT professionals (netscout.com/blog/how-break-away-
+     legacy-troubleshooting-and-accelerate-mttr, Sept 22, 2025): "More than 70 percent of the
+     respondents reported 25 to 75 percent of the overall resolution time was spent in the MTTK
+     stage, and 8.8 percent indicated it was more than 75 percent of the time."
+   - New Relic (newrelic.com/blog/observability/how-to-improve-mttr, May 6, 2026), citing The
+     Visible Ops Handbook: "roughly 80% of MTTR is spent just identifying which change or component
+     caused the outage in the first place."
+   The savings apply 3x to PagerDuty's averages (press release, June 27, 2024,
+   pagerduty.com/newsroom/study-cost-of-incidents): "the average incident takes nearly three hours
+   to resolve (175 minutes) while the estimated cost of downtime is $4,537 per minute." 3x faster
+   leaves 58 of 175 minutes: about 117 minutes (~2h) saved, x $4,537 = about $530K per incident.
+   They are estimates and the slide says so. Rudolph's own run (INC-1207, cause in 4.5s, verified
+   rollback under 20s) is why the cause step can count as seconds. */
 
-/* An arrow drawn to the figure's size. */
-const Arrow = () => (
-  <svg aria-hidden viewBox="0 0 100 60" className="mx-[0.14em] inline-block h-[0.32em] w-[0.5em] align-[0.18em] text-white/30" fill="none">
-    <path d="M4 30h88M70 9l22 21-22 21" stroke="currentColor" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-/* The value in one row: a hairline, the figure, four words of what it is, a tiny source. The time
-   leads: the industry's hours dimmed, Rudolph's seconds in the fixed green. */
+/* The value in one row: a hairline, the figure, a few words of what it is, a tiny source. The
+   multiple leads, in the fixed green; the two savings follow from it. */
 const FIGURES: { key: string; value: ReactNode; label: string; source: string }[] = [
+  {
+    key: "faster",
+    value: (
+      <span className="text-[#3ecf7e]">
+        <Count to={3} delay={500} ms={700} />×
+      </span>
+    ),
+    label: "faster to resolve",
+    source: "cause found in seconds · finding it is 25–80% of an incident (NETSCOUT 2025, Visible Ops)",
+  },
   {
     key: "time",
     value: (
       <>
-        <Dim>3h</Dim>
-        <Arrow />
-        <span className="text-[#3ecf7e]">
-          &lt;
-          <Count to={20} delay={500} ms={900} />s
-        </span>
+        ~<Count to={2} delay={600} ms={700} />h
       </>
     ),
-    label: "to resolve an incident",
-    source: "PagerDuty 2024: 175 min avg · Rudolph, INC-1207 demo: cause 4.5s, verified fix under 20s",
+    label: "saved per incident",
+    source: "estimate · PagerDuty 2024 average incident, 175 min, at 3×",
   },
   {
-    key: "minute",
+    key: "money",
     value: (
       <>
-        $<Count to={4537} delay={600} ms={900} />
+        ~$<Count to={530} delay={700} ms={900} />K
       </>
     ),
-    label: "every minute of downtime",
-    source: "PagerDuty 2024 · customer-facing incidents",
-  },
-  {
-    key: "incident",
-    value: (
-      <>
-        $<Count to={794} delay={700} ms={900} />K
-      </>
-    ),
-    label: "at stake per incident",
-    source: "PagerDuty 2024 · 175 min × $4,537",
+    label: "saved per incident",
+    source: "estimate · ~117 min × $4,537 per minute (PagerDuty 2024)",
   },
 ];
+
+/* The team, linked from the QR codes. */
+const PEOPLE = [
+  { name: "Yurii Tovarnytskyi", qr: "/presentation/qr-yurii.svg" },
+  { name: "Roman Artemiev", qr: "/presentation/qr-roman.svg" },
+];
+
+/* A QR code on its white tile. */
+function Code({ src, size, alt }: { src: string; size: number; alt: string }) {
+  return (
+    <div className="rounded-[18px] bg-white p-3 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)]">
+      <img src={src} alt={alt} width={size} height={size} className="block" style={{ width: size, height: size }} />
+    </div>
+  );
+}
 
 /* Real logos from public/sponsors, all light on dark. Heights balance their optical size: the xAI
    mark is a square glyph, the rest are wordmarks. */
@@ -85,18 +95,27 @@ function CloseSlide() {
         <Stamp state="fixed">24 Dec · INC-1207 resolved</Stamp>
       </In>
 
-      <div className="my-auto">
+      {/* Where to find us: the app and the two of us, as QR codes the room can scan off the screen.
+          Dark modules on white, so they read from the back of a room; public/presentation/qr-*.svg,
+          each checked to decode to its link. */}
+      <div className="my-auto flex items-end gap-16">
         <In delay={80}>
-          <Mark size={96} preload />
+          <Code src="/presentation/qr-app.svg" size={232} alt="QR code: noetia.org" />
+          <div className="mt-6 flex items-center gap-3.5">
+            <Mark size={40} preload />
+            <div>
+              <p className="text-[28px] leading-none font-semibold tracking-[-0.03em] text-white">Try Rudolph</p>
+              <p className="mt-2 font-mono text-[18px] leading-none text-white/50">noetia.org</p>
+            </div>
+          </div>
         </In>
-        <In delay={160}>
-          <Title size="big" className="mt-12">
-            Christmas saved
-            <Nose />
-            <br />
-            <Dim>Thank you</Dim>
-          </Title>
-        </In>
+        {PEOPLE.map((who, i) => (
+          <In key={who.name} delay={180 + i * 100}>
+            <Code src={who.qr} size={164} alt={`QR code: ${who.name} on LinkedIn`} />
+            <p className="mt-6 text-[24px] leading-none font-semibold tracking-[-0.02em] text-white">{who.name}</p>
+            <p className="mt-2 font-mono text-[18px] leading-none text-white/50">LinkedIn</p>
+          </In>
+        ))}
       </div>
 
       <In delay={320}>
@@ -130,11 +149,11 @@ export const closingSlides: SlideDef[] = [
   {
     id: "close",
     chapter: "impact",
-    title: "Christmas saved",
+    title: "Try it · thank you",
     tone: "pine",
     state: "fixed",
     seconds: 5,
-    notes: "Hours become seconds. One Grinch caught, Christmas saved. Thank you.",
+    notes: "Three times faster, about two hours saved every incident. Scan to try Rudolph or find us on LinkedIn. Thank you.",
     render: () => <CloseSlide />,
   },
 ];

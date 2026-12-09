@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { useScenario } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { CAMERA_MS, camera } from "./demo-camera";
 
 // Guided demo. The map and the chat tell the story; a small step label (bottom-left) tells the room
 // where we are, and a soft highlight walks through Rudolph's answer so the presenter can talk over it.
 // 1) a rack goes down, 2) the cursor asks "What's going on here?", 3) the real chat answers,
 // 4) What happened → Where to go → Root cause (Grinch on the map) → Fix, 5) cursor clicks Roll back.
 // Every step goes through the server incident; the chat runs in replay mode and the demo waits for it.
+// The camera (demo-camera.tsx) glides and zooms to each beat so the room can read it and see where.
 
 const PROMPT = "What's going on here?";
 const EST_MS = 38_000; // progress line only
@@ -61,10 +63,12 @@ export function DemoPlayer() {
       const r = rectOf(target, 0);
       if (r && !dead) setCursor({ x: r.x + Math.min(r.w / 2, 140), y: r.y + r.h / 2, on: true });
     };
-    /** Scroll a chat block into view, then hold a soft highlight on it. */
+    /** Scroll a chat block into view, zoom the camera onto it, then hold a soft highlight on it. */
     const show = async (target: string, ms: number) => {
       find(target)?.scrollIntoView({ block: "center", behavior: "smooth" });
-      await wait(700);
+      await wait(450);
+      if (!dead) camera.focus(target, 1.55);
+      await wait(250);
       const r = rectOf(target);
       setGlow(r ? { target, rect: r } : null);
       await wait(ms);
@@ -72,19 +76,23 @@ export function DemoPlayer() {
 
     (async () => {
       setT0(performance.now());
+      camera.reset();
       setCursor({ x: window.innerWidth * 0.45, y: window.innerHeight * 0.55, on: false });
       await wait(1200);
       await idle();
 
       // 1) Something breaks.
       say(1, "Payments go down", "alert");
+      camera.focus("map", 1.15);
       await S().storm();
       await wait(3000);
 
       // 2) Ask Rudolph.
       say(2, "Ask Rudolph", "primary");
+      camera.focus("input", 1.5);
+      await wait(CAMERA_MS);
       moveTo("input");
-      await wait(1000);
+      await wait(900);
       tap();
       const input = find("input") as HTMLTextAreaElement | null;
       if (input) {
@@ -95,9 +103,11 @@ export function DemoPlayer() {
         }
         await wait(300);
         setNativeValue(input, "");
+        input.blur(); // let go of the keyboard: the presenter's keys belong to the deck again
       }
       S().demoAsk(PROMPT);
       setCursor((c) => ({ ...c, on: false }));
+      camera.focus("chat", 1.3);
       say(2, "Rudolph checks Better Stack + IP Fabric", "primary");
       await until(() => S().demo.answered, 12_000);
       // The answer types itself out; start the walkthrough once the chat stops growing.
@@ -120,17 +130,26 @@ export function DemoPlayer() {
       say(5, "Root cause: SW-14", "grinch");
       await idle();
       void S().advanceTo("found"); // the Grinch appears on the map while the card is highlighted
-      await show("ans-root", 4500);
+      await show("ans-root", 2100);
+      // Then fly to the Grinch on the map: where it is.
+      if (find("grinch")) {
+        setGlow(null);
+        camera.focus("grinch", 1.5);
+        await wait(2400);
+      } else await wait(2400);
       say(6, "The fix", "ok");
       await show("ans-fix", 3500);
       setGlow(null);
 
       // 4) Fix it.
+      camera.focus("rollback", 1.6);
+      await wait(CAMERA_MS);
       moveTo("rollback");
-      await wait(1100);
+      await wait(850);
       tap();
       await idle();
       await S().rollback();
+      camera.reset(); // pull back out: the whole hall turns green
       say(7, "Fixed · payments back", "ok");
       await wait(2200);
       stopDemo();
@@ -138,7 +157,8 @@ export function DemoPlayer() {
 
     const tick = window.setInterval(() => setNow(performance.now()), 200);
     // Keep the highlight glued to its block while the chat reflows.
-    const follow = window.setInterval(() => setGlow((g) => (g ? { ...g, rect: rectOf(g.target) ?? g.rect } : g)), 100);
+    // Fast enough to ride along with the camera while it moves.
+    const follow = window.setInterval(() => setGlow((g) => (g ? { ...g, rect: rectOf(g.target) ?? g.rect } : g)), 40);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && stopDemo();
     window.addEventListener("keydown", onKey);
     return () => {
@@ -149,6 +169,7 @@ export function DemoPlayer() {
       setCursor((c) => ({ ...c, on: false }));
       setGlow(null);
       setStep(null);
+      camera.reset();
     };
   }, [running, stopDemo]);
 
@@ -165,7 +186,7 @@ export function DemoPlayer() {
       {/* soft highlight on the part of the answer we are talking about */}
       {glow && (
         <div
-          className="absolute rounded-2xl ring-2 ring-primary transition-all duration-200 ease-out"
+          className="absolute rounded-2xl ring-2 ring-primary transition-all duration-100 ease-out"
           style={{ left: glow.rect.x, top: glow.rect.y, width: glow.rect.w, height: glow.rect.h, boxShadow: "0 0 0 4px rgba(62,207,126,0.15), 0 0 40px 4px rgba(62,207,126,0.35)" }}
         />
       )}

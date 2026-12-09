@@ -703,7 +703,7 @@ function GrinchLabel({ layout }: { layout: Layout }) {
   const when = g ? g.at.slice(11, 16) : "02:58";
   return (
     <Html position={[cab.x, cab.h + 2.75, cab.z]} center distanceFactor={13} zIndexRange={[20, 0]}>
-      <div className="pointer-events-none w-max -translate-y-6 rounded-md border border-grinch/60 bg-black/80 px-2.5 py-1.5 shadow-[0_0_24px_rgba(163,230,53,0.3)]">
+      <div data-demo="grinch" className="pointer-events-none w-max -translate-y-6 rounded-md border border-grinch/60 bg-black/80 px-2.5 py-1.5 shadow-[0_0_24px_rgba(163,230,53,0.3)]">
         <div className="font-mono text-[9px] uppercase tracking-widest text-grinch/80">Grinch · rack {at.rack} · F1</div>
         <div className="text-[13px] font-medium text-grinch">
           {at.host} · {what} · {when}

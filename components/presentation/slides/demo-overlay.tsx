@@ -7,7 +7,7 @@ import type { LedState } from "../types";
 
 /* The live part's overlays. On a live slide the shell shows the real app ("/") full-window, at
    the window's own pixels, and draws the slide over it. The presenters press the app's own
-   buttons, so all that is drawn here is one tiny pill that takes no clicks: "Live · Press Call".
+   buttons, so all that is drawn here is one tiny pill that takes no clicks: "Live · Calling".
 
    Where: in the map's top-left HUD stack, under the site name and its status pill, which end at
    143px (components/overlay/hud.tsx: 232px sidebar, then left-6 top-5 under the 56px top bar). That
@@ -53,7 +53,7 @@ const readDemo = (d: Document) => {
 
 export function CallOverlay() {
   const text = useApp(readCall);
-  const [hint, tone] = /Dialing|On call|ended/.test(text) ? [text, /On call/.test(text) ? "text-ok" : "text-white/60"] : ["Press Call", "text-white/60"];
+  const [hint, tone] = /Dialing|On call|ended/.test(text) ? [text, /On call/.test(text) ? "text-ok" : "text-white/60"] : ["Calling", "text-white/60"];
   return <Pill state="storm" hint={hint} hintTone={tone} />;
 }
 
@@ -61,7 +61,7 @@ export function DemoOverlay() {
   const running = useApp(readDemo) === "running";
   const [gone, setGone] = useState(false);
   if (running && !gone) setGone(true);
-  return <Pill state="hunt" hint="Press Demo" away={gone} />;
+  return <Pill state="hunt" hint="Demo" away={gone} />;
 }
 
 /* The pill, in the app's own HUD style (components/overlay/panel.tsx). */

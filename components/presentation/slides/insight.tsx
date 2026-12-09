@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { generateAlertStorm } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
 import { C, Dim, Glass, In, Led, Mark, Nose, Slide, Stamp, Tag, Title } from "../parts";
-import type { SlideCtx, SlideDef } from "../types";
+import type { SlideDef } from "../types";
 
 /* The middle of the team's script. The presenter speaks the script; the slides only show it, with
    ten words or fewer each.
@@ -13,8 +13,8 @@ import type { SlideCtx, SlideDef } from "../types";
    1. insight: two glass panels, Better Stack (when: the storm as LEDs) and IP Fabric (what changed:
       three changes between two snapshots), a loose dot on each. Next key: the dots join.
    2. rudolph: meet Rudolph, powered by Grok, with the real app as the picture
-      (public/presentation/app.png: the app idle, a rack hovered).
-   3. why: one Grinch, one Christmas. Next key: "Let's go Grinch hunting", the handoff to the live app.
+      (public/presentation/app.png: the app idle, a rack hovered). The script's "why" lines are
+      said over it too, then Next goes straight into the live call (a "why" slide was cut as noise).
 
    Every figure comes from data/scenario.json and the seeded storm (lib/alerts.ts), the data the
    app itself runs on, so the slides cannot drift from the demo. */
@@ -276,42 +276,6 @@ function Meet() {
   );
 }
 
-/* ---- 3. Why ---- */
-
-function Why({ ctx }: { ctx: SlideCtx }) {
-  const go = ctx.step >= 1;
-  return (
-    <Slide>
-      <div className="flex flex-1 flex-col justify-center">
-        <In>
-          <Stamp state="fixed">24 Dec · Christmas Eve</Stamp>
-          <Title size="big" className="mt-8 text-[168px] leading-[0.92]">
-            One Grinch.
-            <br />
-            <Dim>One Christmas</Dim>
-            <Nose />
-          </Title>
-        </In>
-        <div className="mt-16 h-[88px]">
-          {go && (
-            <In>
-              <button type="button" onClick={ctx.next} className="group transition-transform duration-300 hover:-translate-y-0.5">
-                <Glass className="flex h-[88px] items-center gap-5 pr-10 pl-4">
-                  <Mark size={58} />
-                  <span className="text-[34px] font-semibold tracking-[-0.03em] text-white">Let&apos;s go Grinch hunting</span>
-                  <span aria-hidden className="text-[32px] text-white/40 transition-transform group-hover:translate-x-1">
-                    →
-                  </span>
-                </Glass>
-              </button>
-            </In>
-          )}
-        </div>
-      </div>
-    </Slide>
-  );
-}
-
 export const insightSlides: SlideDef[] = [
   {
     id: "insight",
@@ -331,21 +295,11 @@ export const insightSlides: SlideDef[] = [
     title: "Meet Rudolph",
     tone: "dark",
     state: "found",
-    seconds: 15,
+    /* The "why" lines (back to their families; one Grinch, one Christmas; let's go Grinch hunting)
+       are said over this slide too, then Next goes straight into the live call. */
+    seconds: 28,
     notes:
-      "That's why we built Rudolph, powered by Grok. Meet Rudolph, your network detective. He combines both platforms, hunts down the root cause, shows it on a 3D map, and recommends a fix.",
+      "That's why we built Rudolph, powered by Grok. Meet Rudolph, your network detective. He combines both platforms, hunts down the root cause, shows it on a 3D map, and recommends a fix. Instead of chasing alerts all Christmas Eve, engineers fix the real problem and get back to their families. 500 alerts. One Grinch to catch. One Christmas to save. Let's go Grinch hunting!",
     render: () => <Meet />,
-  },
-  {
-    id: "why",
-    chapter: "solution",
-    title: "One Grinch, one Christmas",
-    tone: "dark",
-    state: "fixed",
-    steps: 2,
-    seconds: 13,
-    notes:
-      "Instead of chasing alerts all Christmas Eve, engineers fix the real problem and get back to their families. 500 alerts. One Grinch to catch. One Christmas to save. Let's go Grinch hunting!",
-    render: (ctx) => <Why ctx={ctx} />,
   },
 ];

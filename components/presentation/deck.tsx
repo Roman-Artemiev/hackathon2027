@@ -96,6 +96,18 @@ function Live() {
   if (near && !warm) setWarm(true);
 
   const move = useCallback((m: Move) => dispatch({ ...m, now: Date.now() }), []);
+
+  /* The live part runs off the clicker: Next onto a live slide runs its onForward (place the call,
+     start the demo), Back off it runs its onBack (hang up, stop the demo). Only one slide at a time,
+     only by Next or Back: a jump runs nothing. */
+  const was = useRef(index);
+  useEffect(() => {
+    const from = was.current;
+    was.current = index;
+    if (from === index) return;
+    if (run.via === "next" && index === from + 1) slides[index].onForward?.();
+    else if (run.via === "prev" && index === from - 1) slides[from].onBack?.();
+  }, [index, run.via]);
   const next = useCallback(() => move({ type: "next" }), [move]);
   const prev = useCallback(() => move({ type: "prev" }), [move]);
   const go = useCallback((i: number) => move({ type: "go", index: i }), [move]);
@@ -195,9 +207,14 @@ function Live() {
   /* A paper slide (rare) gets ink chrome; everything else is light type on charcoal. */
   const light = slide.tone === "paper";
 
+  /* No mouse cursor on the slides: the pitch runs off the clicker, and a stray arrow on the
+     projector is noise. It comes back on the live slides (the app may need a click if the judges ask)
+     and while the overview or the notes are open (they are made for clicking). */
+  const cursor = live || overview || notes;
+
   return (
     <div
-      className="fixed inset-0 overflow-hidden transition-colors duration-500 motion-reduce:transition-none"
+      className={cn("fixed inset-0 overflow-hidden transition-colors duration-500 motion-reduce:transition-none", !cursor && "deck-no-cursor")}
       style={{ backgroundColor: GROUND[slide.tone] ?? GROUND.dark }}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}

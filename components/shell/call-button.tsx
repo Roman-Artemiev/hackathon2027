@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Phone, PhoneCall } from "@/components/icons";
 import { useScenario } from "@/lib/store";
@@ -14,21 +14,24 @@ export function CallButton() {
   const [state, setState] = useState<State>("idle");
   const [secs, setSecs] = useState(0);
   const poll = useRef<number | null>(null);
+  const callId = useRef<string | null>(null);
 
   useEffect(() => () => void (poll.current && clearInterval(poll.current)), []);
   // Pre-build the voice + upload for the current phase, so a click only has to dial.
   const warm = (p: string) => void fetch(`/api/call?warm=1&phase=${p}`).catch(() => {});
   useEffect(() => warm(phase), [phase]);
 
-  const call = async () => {
+  /** `as` picks the script; the deck asks for "found" so the call always matches the pitch's story. */
+  const call = async (as: string = phase) => {
     if (state === "dialing" || state === "live") return;
     setState("dialing");
     setSecs(0);
     try {
-      const r = await fetch("/api/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phase }) });
+      const r = await fetch("/api/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phase: as }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
       toast.success(`Rudolph is calling ${j.to}`, { description: "Pick up for a short incident summary." });
+      callId.current = j.callId;
       setState("live");
       const t0 = Date.now();
       let misses = 0;
@@ -41,6 +44,7 @@ export function CallButton() {
         if ((s && s.alive === false) || misses > 2 || Date.now() - t0 > 75_000) {
           clearInterval(poll.current!);
           poll.current = null;
+          callId.current = null;
           setState("done");
           setTimeout(() => setState("idle"), 4000);
         }
@@ -51,10 +55,38 @@ export function CallButton() {
     }
   };
 
+  /** Hang up now (the presentation deck's Back during the live call). */
+  const hangup = async () => {
+    const id = callId.current;
+    if (poll.current) clearInterval(poll.current);
+    poll.current = null;
+    callId.current = null;
+    if (id) await fetch(`/api/call?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+    setState("idle");
+  };
+
+  // The presentation deck drives the live part from the presenter's clicker: Next places the call,
+  // Back hangs up (components/presentation/remote.ts). Same-origin window events, nothing else.
+  const remoteCall = useEffectEvent((as?: string) => void call(as));
+  const remoteHangup = useEffectEvent(() => void hangup());
+  useEffect(() => {
+    const onCall = (e: Event) => remoteCall((e as CustomEvent<{ phase?: string }>).detail?.phase);
+    const onHangup = () => remoteHangup();
+    window.addEventListener("rudolph:call", onCall);
+    window.addEventListener("rudolph:hangup", onHangup);
+    const w = window as Window & { __rudolphRemote?: Record<string, boolean> };
+    w.__rudolphRemote = { ...w.__rudolphRemote, call: true };
+    return () => {
+      window.removeEventListener("rudolph:call", onCall);
+      window.removeEventListener("rudolph:hangup", onHangup);
+      if (w.__rudolphRemote) w.__rudolphRemote.call = false;
+    };
+  }, []);
+
   const Icon = state === "idle" ? Phone : PhoneCall;
   return (
     <button
-      onClick={call}
+      onClick={() => void call()}
       onPointerEnter={() => warm(phase)}
       disabled={state === "dialing" || state === "live"}
       title="Rudolph calls the on-call engineer with the incident summary"

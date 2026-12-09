@@ -1,4 +1,4 @@
-import { cachedScript, callConfig, callStatus, maskNumber, placeCall, warmCall, type CallPhase } from "@/lib/call";
+import { cachedScript, callConfig, callStatus, hangupCall, maskNumber, placeCall, warmCall, type CallPhase } from "@/lib/call";
 
 export const maxDuration = 60;
 
@@ -31,6 +31,18 @@ export async function POST(req: Request) {
     const script = await cachedScript(p);
     const { callId, to } = await placeCall(script);
     return Response.json({ callId, to: maskNumber(to), script });
+  } catch (e) {
+    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+  }
+}
+
+/** DELETE ?id=… → hang up that call now (the presentation deck's Back key during the live call). */
+export async function DELETE(req: Request) {
+  const id = new URL(req.url).searchParams.get("id");
+  if (!id) return Response.json({ error: "id required" }, { status: 400 });
+  try {
+    await hangupCall(id);
+    return Response.json({ ok: true });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }

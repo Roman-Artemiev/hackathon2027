@@ -196,5 +196,14 @@ export async function callStatus(callId: string): Promise<{ alive: boolean; dura
   return { alive: !!s.is_alive, duration: s.call_duration ?? null };
 }
 
+/** Hang up a call now (the deck's Back during the live part). Safe to call on a call that already ended. */
+export async function hangupCall(callId: string): Promise<void> {
+  const c = callConfig();
+  if (!c.telnyx) throw new Error("TELNYX_API_KEY missing");
+  const id = encodeURIComponent(callId);
+  await tx(c.telnyx, `/calls/${id}/actions/hangup`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
+  speech.delete(callId);
+}
+
 /** Last 3 digits only, so the UI can say who it's calling without leaking the number. */
 export const maskNumber = (n: string) => `•••${n.slice(-3)}`;

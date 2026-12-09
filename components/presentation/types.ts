@@ -39,6 +39,12 @@ export type SlideDef = {
      iframe of the app alive across live slides (mounted a little before the first, so the 3D
      scene is warm) and draws the slide's render() as a small overlay on top of it. */
   live?: boolean;
+  /* Live slides only: what the presenter's keys do in the app. `onForward` runs when the deck
+     arrives here by Next from the slide before (the clicker, the arrows, the presenter window, the
+     live pill); `onBack` runs when the deck leaves here by Back. Jumps (overview, Home/End, a link)
+     run neither, so nothing fires by surprise. */
+  onForward?: () => void;
+  onBack?: () => void;
   /* What to do on a live slide, shown big to the presenter (N, P): "Press Call in the app". */
   cue?: string;
   /* Where the story is on this slide: its LED colour in the garland and the overview. Default calm. */

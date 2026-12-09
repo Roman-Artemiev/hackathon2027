@@ -6,7 +6,9 @@ import { slideFor, slides } from "./slides";
 /* Where the pitch is: the slide, the step inside it, and the clock. One reducer moves all three,
    so every way of moving (keys, buttons, a swipe, the presenter window) times the same way. */
 
-export type Run = { id: string; step: number; clock: Clock };
+/* `via`: how the deck reached this slide (Next, Back or a jump), so the live slides run their
+   onForward/onBack only for Next and Back (deck.tsx). */
+export type Run = { id: string; step: number; clock: Clock; via?: "next" | "prev" | "jump" };
 
 /* What moves the deck. The presenter window sends the same moves over the channel (sync.ts). */
 export type Move =
@@ -39,7 +41,7 @@ export const cueFor = (index: number) => {
 /* Seconds planned before a slide starts: where the clock should read on arrival. */
 export const plannedStart = (index: number) => slides.slice(0, index).reduce((sum, s) => sum + s.seconds, 0) * 1000;
 
-function show(run: Run, index: number, step: number, now: number): Run {
+function show(run: Run, index: number, step: number, now: number, via: Run["via"]): Run {
   const to = slides[Math.max(0, Math.min(slides.length - 1, index))];
   let clock = run.clock;
   if (to.id !== run.id) {
@@ -49,7 +51,7 @@ function show(run: Run, index: number, step: number, now: number): Run {
     if (indexOf(run.id) === 0 && isPristine(clock)) clock = startLate(clock, now, slides[0].seconds * 1000);
     clock = enterSlide(clock, to.id, now);
   }
-  return { id: to.id, step: Math.max(0, Math.min(stepsOf(slides.indexOf(to)) - 1, step)), clock };
+  return { id: to.id, step: Math.max(0, Math.min(stepsOf(slides.indexOf(to)) - 1, step)), clock, via };
 }
 
 export function runReducer(run: Run, a: Action): Run {
@@ -59,13 +61,13 @@ export function runReducer(run: Run, a: Action): Run {
   switch (a.type) {
     case "next":
       if (step < steps - 1) return { ...run, step: step + 1 };
-      return index < slides.length - 1 ? show(run, index + 1, 0, a.now) : run;
+      return index < slides.length - 1 ? show(run, index + 1, 0, a.now, "next") : run;
     /* Back lands on the last step of the slide before, the way it was left. */
     case "prev":
       if (step > 0) return { ...run, step: step - 1 };
-      return index > 0 ? show(run, index - 1, stepsOf(index - 1) - 1, a.now) : run;
+      return index > 0 ? show(run, index - 1, stepsOf(index - 1) - 1, a.now, "prev") : run;
     case "go":
-      return show(run, a.index, a.step ?? 0, a.now);
+      return show(run, a.index, a.step ?? 0, a.now, "jump");
     case "step":
       return { ...run, step: Math.max(0, Math.min(steps - 1, a.step)) };
     case "clock":

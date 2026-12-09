@@ -202,3 +202,8 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
 }
+/* Pitch deck: no mouse cursor on the slides (deck.tsx turns it back on for the live app). */
+.deck-no-cursor,
+.deck-no-cursor * {
+  cursor: none !important;
+}
