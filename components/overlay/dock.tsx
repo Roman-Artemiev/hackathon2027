@@ -29,7 +29,7 @@ export function Dock() {
   const open = phase === "calm" || phase === "rolledBack" ? 0 : 4;
 
   return (
-    <Panel className="absolute bottom-6 right-6 top-[300px] flex w-[360px] flex-col overflow-hidden">
+    <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-1 border-b border-white/[0.07] px-2 py-2">
         <TabBtn active={tab === "rudolph"} onClick={() => setTab("rudolph")}>
           <Sparkles className="size-3.5 text-grinch" /> Rudolph

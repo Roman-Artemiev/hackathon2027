@@ -1,7 +1,9 @@
 import { AlertChart } from "@/components/overlay/alert-chart";
 import { Dock } from "@/components/overlay/dock";
+import { HoverCard } from "@/components/overlay/hover-card";
 import { Hud } from "@/components/overlay/hud";
 import { IncidentCard } from "@/components/overlay/incident-card";
+import { Views } from "@/components/overlay/views";
 import { SceneMount } from "@/components/scene/scene-mount";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
@@ -16,10 +18,14 @@ export default function Home() {
           <SceneMount />
           <div className="pointer-events-none absolute inset-0">
             <Hud />
-            <IncidentCard />
+            <Views />
             <AlertChart />
-            <Dock />
+            <div className="absolute bottom-5 right-5 top-5 flex w-[340px] flex-col gap-3">
+              <IncidentCard />
+              <Dock />
+            </div>
           </div>
+          <HoverCard />
         </main>
       </div>
     </div>

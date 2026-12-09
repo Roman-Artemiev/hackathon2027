@@ -3,325 +3,436 @@
 import { Grid, Html, OrbitControls, QuadraticBezierLine } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { rngFrom } from "@/lib/ipf/rng";
-import { useScenario, type Phase } from "@/lib/store";
+import { FLOOR_H, layoutFor, unitInfo, type Cab, type Layout } from "@/lib/site-layouts";
+import { useHover, useScenario, type Floor, type Phase } from "@/lib/store";
 
-// Prague-1 hall. Row B holds the named racks R1–R10 from the scenario; other rows are filler.
-// Rack LEDs double as a Christmas garland: gold when calm, red during the storm, green after rollback.
-
-const ROWS = [-4.6, -1.6, 1.6, 4.6];
-const COLS = 12;
-const PITCH = 1.05;
-const CAB = { w: 0.9, h: 2.2, d: 1.1 };
-const UNITS = 12;
-
-type Cab = { id: string; x: number; z: number; row: number; col: number; named: boolean; facing: 1 | -1 };
-
-const CABS: Cab[] = ROWS.flatMap((z, row) =>
-  Array.from({ length: COLS }, (_, col) => {
-    const named = row === 1 && col >= 1 && col <= 10;
-    return {
-      id: named ? `R${col}` : `${"ABCD"[row]}${String(col + 1).padStart(2, "0")}`,
-      x: (col - (COLS - 1) / 2) * PITCH,
-      z,
-      row,
-      col,
-      named,
-      facing: row % 2 === 0 ? -1 : 1,
-    } as Cab;
-  }),
-);
-const byId = new Map(CABS.map((c) => [c.id, c]));
+// One building per site (data centres and HQ have two floors). Prague-1 carries the incident:
+// R1/R2/R7 go red, SW-14 (rack R7, top unit) turns Grinch green, rollback sends a green wave.
+// Outside: a snowy campus with decorated trees.
 
 const HOT: Record<string, "red" | "orange"> = { R1: "red", R2: "red", R7: "red", R3: "orange", R5: "orange" };
 const ARC_TARGETS = ["R1", "R2", "R3"];
 
 const C = {
-  gold: new THREE.Color("#ffbf5a").multiplyScalar(1.6),
-  warm: new THREE.Color("#ffe2a8").multiplyScalar(1.2),
-  red: new THREE.Color("#ff3b5c").multiplyScalar(2.2),
-  orange: new THREE.Color("#ff8a3d").multiplyScalar(1.8),
-  green: new THREE.Color("#2bd98a").multiplyScalar(2),
-  grinch: new THREE.Color("#a3e635").multiplyScalar(2.6),
-  dim: new THREE.Color("#2a3352"),
-  blue: new THREE.Color("#8ea2ff").multiplyScalar(1.3),
+  gold: new THREE.Color("#ffbf5a").multiplyScalar(1.3),
+  warm: new THREE.Color("#ffe2a8"),
+  red: new THREE.Color("#ff3b5c").multiplyScalar(2),
+  orange: new THREE.Color("#ff8a3d").multiplyScalar(1.6),
+  green: new THREE.Color("#2bd98a").multiplyScalar(1.8),
+  grinch: new THREE.Color("#a3e635").multiplyScalar(2.4),
+  dim: new THREE.Color("#2a3150"),
+  blue: new THREE.Color("#6f86ff").multiplyScalar(1.4),
+  hover: new THREE.Color("#ffffff").multiplyScalar(2.2),
 };
 
-function ledColor(cab: Cab, u: number, phase: Phase, t: number, grinch: string | null, out: THREE.Color) {
-  const seed = (cab.row * 97 + cab.col * 31 + u * 7) % 13;
-  const twinkle = 0.55 + 0.45 * Math.sin(t * 2.2 + seed * 1.7);
-  if (phase === "rolledBack") {
+const floorY = (f: number) => f * FLOOR_H;
+const visible = (c: Cab, floor: Floor) => floor === "all" || c.floor === floor;
+const yBase = (c: Cab, floor: Floor) => (floor === "all" ? floorY(c.floor) : 0);
+
+function ledColor(cab: Cab, idx: number, u: number, incidentSite: boolean, phase: Phase, t: number, grinch: string | null, out: THREE.Color) {
+  const seed = (idx * 31 + u * 7) % 13;
+  const twinkle = 0.55 + 0.45 * Math.sin(t * 1.6 + seed * 1.7);
+  if (cab.tone === "core") return out.copy(C.blue).multiplyScalar(0.55 + 0.25 * twinkle);
+  if (cab.tone === "warn") return out.copy(C.orange).multiplyScalar(0.6 + 0.4 * twinkle);
+  if (cab.tone === "new") return out.copy(C.green).multiplyScalar(0.8);
+  const live = incidentSite && phase !== "calm" && cab.floor === 0;
+  if (incidentSite && phase === "rolledBack") {
     const wave = Math.max(0, 1 - Math.abs(((t * 6) % 22) - 11 - cab.x) / 2.5);
-    return out.copy(C.green).lerp(C.gold, seed % 4 === 0 ? 0.6 : 0).multiplyScalar(0.55 + wave * 0.8);
+    return out.copy(C.green).multiplyScalar(0.4 + wave * 0.8);
   }
-  if (phase === "calm") {
-    const base = seed === 3 ? C.red : seed === 8 ? C.green : seed % 3 === 0 ? C.warm : C.gold;
-    return out.copy(base).multiplyScalar(seed % 2 ? twinkle : 0.35 + twinkle * 0.3);
-  }
+  if (!live) return out.copy(seed % 3 === 0 ? C.warm : C.gold).multiplyScalar(seed % 2 ? 0.22 + 0.33 * twinkle : 0.14);
+  if (grinch && cab.id === "R7" && u === cab.units - 1) return out.copy(C.grinch).multiplyScalar(0.7 + 0.6 * Math.abs(Math.sin(t * 4)));
   const hot = HOT[cab.id];
-  if (grinch && cab.id === "R7" && u >= UNITS - 2) {
-    return out.copy(C.grinch).multiplyScalar(0.7 + 0.6 * Math.abs(Math.sin(t * 4)));
-  }
-  if (hot === "red") return out.copy(C.red).multiplyScalar(seed % 3 ? 0.6 + 0.5 * Math.abs(Math.sin(t * 5 + seed)) : 0.3);
-  if (hot === "orange") return out.copy(C.orange).multiplyScalar(seed % 2 ? 0.8 : 0.3);
-  return out.copy(seed % 4 === 0 ? C.blue : C.dim).multiplyScalar(seed % 4 === 0 ? 0.5 : 1);
+  if (hot === "red") return out.copy(C.red).multiplyScalar(seed % 3 ? 0.5 + 0.45 * Math.abs(Math.sin(t * 5 + seed)) : 0.22);
+  if (hot === "orange") return out.copy(C.orange).multiplyScalar(seed % 2 ? 0.65 : 0.22);
+  return out.copy(C.dim);
 }
 
-function Racks() {
+/** Cabinets + per-unit "chunks". Hovering a chunk shows its device card. */
+function Racks({ layout }: { layout: Layout }) {
   const phase = useScenario((s) => s.phase);
   const grinch = useScenario((s) => s.grinch);
+  const floor = useScenario((s) => s.floor);
   const selected = useScenario((s) => s.selectedRack);
   const selectRack = useScenario((s) => s.selectRack);
-  const leds = useRef<THREE.InstancedMesh>(null);
-  const tmp = useMemo(() => new THREE.Object3D(), []);
+  const setHover = useHover((s) => s.set);
+  const incidentSite = layout.id === "prague-1";
+  const cabs = useMemo(() => layout.cabs.filter((c) => visible(c, floor)), [layout, floor]);
+  const chunkMap = useMemo(() => cabs.flatMap((c, ci) => Array.from({ length: c.units * 2 }, (_, k) => ({ ci, u: k % c.units }))), [cabs]);
+  const [hovered, setHovered] = useState<{ ci: number; u: number } | null>(null);
+  const chunks = useRef<THREE.InstancedMesh>(null);
+  const bodies = useRef<THREE.InstancedMesh>(null);
   const col = useMemo(() => new THREE.Color(), []);
 
   useEffect(() => {
-    const m = leds.current;
-    if (!m) return;
+    const tmp = new THREE.Object3D();
+    const m = chunks.current;
+    const b = bodies.current;
+    if (!m || !b) return;
     let i = 0;
-    for (const side of [1, -1])
-      for (const c of CABS)
-        for (let u = 0; u < UNITS; u++) {
-          tmp.position.set(c.x, 0.25 + u * 0.16, c.z + side * (CAB.d / 2 + 0.006));
+    cabs.forEach((c, ci) => {
+      const y0 = yBase(c, floor);
+      tmp.position.set(c.x, y0 + c.h / 2, c.z);
+      tmp.scale.set(c.w, c.h, c.d);
+      tmp.updateMatrix();
+      b.setMatrixAt(ci, tmp.matrix);
+      const gap = (c.h - 0.16) / c.units;
+      for (const side of [1, -1])
+        for (let u = 0; u < c.units; u++) {
+          tmp.position.set(c.x, y0 + 0.1 + gap * (u + 0.5), c.z + side * (c.d / 2 + 0.008));
+          tmp.scale.set(c.w * 0.84, gap * 0.62, 0.02);
           tmp.updateMatrix();
           m.setMatrixAt(i++, tmp.matrix);
         }
+    });
     m.instanceMatrix.needsUpdate = true;
-  }, [tmp]);
+    b.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+    b.computeBoundingSphere();
+  }, [cabs, floor]);
+
+  useEffect(() => {
+    const b = bodies.current;
+    if (!b) return;
+    cabs.forEach((c, ci) => b.setColorAt(ci, col.set(c.id === selected ? "#3a4160" : c.tone === "core" ? "#26338a" : "#1d2231")));
+    if (b.instanceColor) b.instanceColor.needsUpdate = true;
+  }, [cabs, selected, col]);
 
   useFrame(({ clock }) => {
-    const m = leds.current;
+    const m = chunks.current;
     if (!m) return;
     const t = clock.elapsedTime;
     let i = 0;
-    for (let side = 0; side < 2; side++) for (const c of CABS) for (let u = 0; u < UNITS; u++) m.setColorAt(i++, ledColor(c, u, phase, t, grinch, col));
+    for (let side = 0; side < 2; side++)
+      cabs.forEach((c, ci) => {
+        for (let u = 0; u < c.units; u++) {
+          if (hovered && hovered.ci === ci && hovered.u === u) m.setColorAt(i++, C.hover);
+          else m.setColorAt(i++, ledColor(c, ci, u, incidentSite, phase, t, grinch, col));
+        }
+      });
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   });
 
-  const onClick = (e: ThreeEvent<MouseEvent>, id: string) => {
+  const onMove = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    selectRack(selected === id ? null : id);
+    const hit = e.instanceId !== undefined ? chunkMap[e.instanceId] : null;
+    if (!hit) return;
+    document.body.style.cursor = "pointer";
+    if (!hovered || hovered.ci !== hit.ci || hovered.u !== hit.u) setHovered(hit);
+    setHover(unitInfo(layout, cabs[hit.ci], hit.u, phase, grinch), e.nativeEvent.clientX, e.nativeEvent.clientY);
+  };
+  const onOut = () => {
+    document.body.style.cursor = "";
+    setHovered(null);
+    setHover(null);
+  };
+  const onClick = (e: ThreeEvent<MouseEvent>, fromChunk: boolean) => {
+    e.stopPropagation();
+    const ci = fromChunk ? (e.instanceId !== undefined ? chunkMap[e.instanceId]?.ci : undefined) : e.instanceId;
+    const c = ci !== undefined ? cabs[ci] : null;
+    if (c) selectRack(selected === c.id ? null : c.id);
   };
 
   return (
     <group>
-      {CABS.map((c) => (
-        <mesh
-          key={c.id}
-          position={[c.x, CAB.h / 2, c.z]}
-          castShadow
-          onClick={(e) => onClick(e, c.id)}
-          onPointerOver={(e) => {
-            e.stopPropagation();
-            document.body.style.cursor = "pointer";
-          }}
-          onPointerOut={() => (document.body.style.cursor = "")}
-        >
-          <boxGeometry args={[CAB.w, CAB.h, CAB.d]} />
-          <meshStandardMaterial
-            color={selected === c.id ? "#3a4160" : c.named ? "#222839" : "#1b202e"}
-            metalness={0.4}
-            roughness={0.55}
-            emissive={grinch && c.id === "R7" ? "#a3e635" : "#000000"}
-            emissiveIntensity={grinch && c.id === "R7" ? 0.12 : 0}
-          />
-        </mesh>
-      ))}
-      {CABS.map((c) => (
-        <mesh key={`top-${c.id}`} position={[c.x, CAB.h + 0.012, c.z]}>
-          <boxGeometry args={[CAB.w - 0.04, 0.02, CAB.d - 0.04]} />
-          <meshStandardMaterial color={selected === c.id ? "#8ea2ff" : "#56607a"} roughness={0.7} />
-        </mesh>
-      ))}
-      <instancedMesh ref={leds} args={[undefined, undefined, CABS.length * UNITS * 2]}>
-        <boxGeometry args={[CAB.w * 0.78, 0.06, 0.02]} />
+      <instancedMesh key={`b-${layout.id}-${floor}`} ref={bodies} args={[undefined, undefined, cabs.length]} castShadow onClick={(e) => onClick(e, false)}>
+        <boxGeometry />
+        <meshStandardMaterial metalness={0.35} roughness={0.6} />
+      </instancedMesh>
+      <instancedMesh
+        key={`c-${layout.id}-${floor}`}
+        ref={chunks}
+        args={[undefined, undefined, chunkMap.length]}
+        onPointerMove={onMove}
+        onPointerOut={onOut}
+        onClick={(e) => onClick(e, true)}
+      >
+        <boxGeometry />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
-      {/* Core cabinet at the head of the hall */}
-      <mesh position={[-(COLS / 2) * PITCH - 1.4, 1.3, 0]}>
-        <boxGeometry args={[1.4, 2.6, 2.2]} />
-        <meshStandardMaterial color="#2b3a8f" emissive="#3b4fd8" emissiveIntensity={0.35} metalness={0.3} roughness={0.4} />
-      </mesh>
-      <Html position={[-(COLS / 2) * PITCH - 1.4, 3, 0]} center distanceFactor={14}>
-        <div className="pointer-events-none rounded border border-white/10 bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white/70">CORE-1</div>
-      </Html>
     </group>
   );
 }
 
-function Hall() {
-  const W = COLS * PITCH + 5;
-  const D = 13.5;
+/** Floor slab(s) + walls. Upper floor is a lifted glass deck so the hall below stays visible. */
+function Building({ layout }: { layout: Layout }) {
+  const floor = useScenario((s) => s.floor);
+  const { cx, cz, w, d } = layout.hall;
+  const levels = layout.floors.length > 1 && floor === "all" ? [0, 1] : [0];
   return (
-    <group>
-      {/* hall floor */}
-      <mesh rotation-x={-Math.PI / 2} position={[-0.9, 0.001, 0]} receiveShadow>
-        <planeGeometry args={[W, D]} />
-        <meshStandardMaterial color="#1a1e2a" metalness={0.2} roughness={0.8} />
-      </mesh>
-      <Grid
-        position={[-0.9, 0.01, 0]}
-        args={[W, D]}
-        cellSize={0.6}
-        cellThickness={0.6}
-        cellColor="#2c3347"
-        sectionSize={3}
-        sectionThickness={0}
-        fadeDistance={60}
-      />
-      {/* walls */}
-      {[
-        [-0.9, -D / 2, W, 0.25],
-        [-0.9, D / 2, W, 0.25],
-        [-0.9 - W / 2, 0, 0.25, D],
-        [-0.9 + W / 2, 0, 0.25, D],
-      ].map(([x, z, w, d], i) => (
-        <mesh key={i} position={[x, 0.45, z]} castShadow>
-          <boxGeometry args={[w, 0.9, d]} />
-          <meshStandardMaterial color="#8b93a7" roughness={0.9} />
-        </mesh>
-      ))}
-      <Garland w={W} d={D} />
+    <group position={[cx, 0, cz]}>
+      {levels.map((lv) => {
+        const y = floorY(lv);
+        const upper = lv === 1;
+        return (
+          <group key={lv} position={[0, y, 0]}>
+            <mesh rotation-x={-Math.PI / 2} position={[0, upper ? -0.02 : 0.001, 0]} receiveShadow>
+              <planeGeometry args={[w, d]} />
+              {upper ? (
+                <meshPhysicalMaterial color="#1b2234" transparent opacity={0.55} roughness={0.2} metalness={0.1} />
+              ) : (
+                <meshStandardMaterial color="#161a25" roughness={0.85} />
+              )}
+            </mesh>
+            <Grid position={[0, 0.01, 0]} args={[w, d]} cellSize={0.6} cellThickness={0.5} cellColor={upper ? "#34406a" : "#252c3e"} sectionSize={0} fadeDistance={80} />
+            {[
+              [0, -d / 2, w, 0.2],
+              [0, d / 2, w, 0.2],
+              [-w / 2, 0, 0.2, d],
+              [w / 2, 0, 0.2, d],
+            ].map(([x, z, ww, dd], i) => (
+              <group key={i}>
+                <mesh position={[x, upper ? 0.2 : 0.3, z]}>
+                  <boxGeometry args={[ww, upper ? 0.4 : 0.6, dd]} />
+                  <meshStandardMaterial color={upper ? "#6b7896" : "#4a5266"} roughness={0.9} transparent={upper} opacity={upper ? 0.6 : 1} />
+                </mesh>
+                {/* snow on the wall tops */}
+                <mesh position={[x, upper ? 0.42 : 0.63, z]}>
+                  <boxGeometry args={[ww + 0.04, 0.06, dd + 0.04]} />
+                  <meshStandardMaterial color="#e6edf8" roughness={1} />
+                </mesh>
+              </group>
+            ))}
+            {upper &&
+              [
+                [-w / 2, -d / 2],
+                [w / 2, -d / 2],
+                [-w / 2, d / 2],
+                [w / 2, d / 2],
+              ].map(([x, z], i) => (
+                <mesh key={i} position={[x, -FLOOR_H / 2, z]}>
+                  <boxGeometry args={[0.25, FLOOR_H, 0.25]} />
+                  <meshStandardMaterial color="#3a4256" />
+                </mesh>
+              ))}
+            <Garland w={w} d={d} y={upper ? 0.48 : 0.7} incidentSite={layout.id === "prague-1"} />
+            <Html position={[-w / 2 + 0.6, upper ? 0.9 : 1.1, d / 2]} center distanceFactor={18} zIndexRange={[5, 0]}>
+              <div className="pointer-events-none w-max rounded border border-white/10 bg-black/60 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-widest text-white/60">
+                F{lv + 1} · {layout.floors[lv]}
+              </div>
+            </Html>
+          </group>
+        );
+      })}
     </group>
   );
 }
 
-/** Christmas lights along the hall walls. */
-function Garland({ w, d }: { w: number; d: number }) {
+/** String of lights along the walls. */
+function Garland({ w, d, y, incidentSite }: { w: number; d: number; y: number; incidentSite: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const phase = useScenario((s) => s.phase);
   const pts = useMemo(() => {
     const out: [number, number, number][] = [];
-    const step = 0.45;
-    for (let x = -w / 2; x <= w / 2; x += step) out.push([x - 0.9, 0.95 + 0.06 * Math.sin(x * 3), -d / 2], [x - 0.9, 0.95 + 0.06 * Math.sin(x * 3), d / 2]);
-    for (let z = -d / 2; z <= d / 2; z += step) out.push([-0.9 - w / 2, 0.95 + 0.06 * Math.sin(z * 3), z], [-0.9 + w / 2, 0.95 + 0.06 * Math.sin(z * 3), z]);
+    const step = 0.7;
+    for (let x = -w / 2; x <= w / 2; x += step) out.push([x, y, -d / 2], [x, y, d / 2]);
+    for (let z = -d / 2 + step; z < d / 2; z += step) out.push([-w / 2, y, z], [w / 2, y, z]);
     return out;
-  }, [w, d]);
-  const tmp = useMemo(() => new THREE.Object3D(), []);
+  }, [w, d, y]);
   const col = useMemo(() => new THREE.Color(), []);
-  const palette = useMemo(() => [new THREE.Color("#ff3b5c"), new THREE.Color("#2bd98a"), new THREE.Color("#ffbf5a"), new THREE.Color("#fff4d6")], []);
+  const palette = useMemo(() => ["#ff3b5c", "#ffbf5a", "#2bd98a", "#fff4d6"].map((c) => new THREE.Color(c)), []);
 
   useEffect(() => {
-    const m = ref.current;
-    if (!m) return;
+    const tmp = new THREE.Object3D();
     pts.forEach((p, i) => {
       tmp.position.set(...p);
       tmp.updateMatrix();
-      m.setMatrixAt(i, tmp.matrix);
+      ref.current?.setMatrixAt(i, tmp.matrix);
     });
-    m.instanceMatrix.needsUpdate = true;
-  }, [pts, tmp]);
+    if (ref.current) ref.current.instanceMatrix.needsUpdate = true;
+  }, [pts]);
 
   useFrame(({ clock }) => {
     const m = ref.current;
     if (!m) return;
     const t = clock.elapsedTime;
-    const storm = phase === "storm" || phase === "found" || phase === "verified";
+    const storm = incidentSite && (phase === "storm" || phase === "found");
+    const ok = incidentSite && phase === "rolledBack";
     for (let i = 0; i < pts.length; i++) {
-      const on = 0.5 + 0.5 * Math.sin(t * 3 + i * 0.9);
-      if (storm) col.set("#ff3b5c").multiplyScalar(i % 3 === 0 ? 1.4 * on : 0.15);
-      else if (phase === "rolledBack") col.set("#2bd98a").multiplyScalar(1 + on);
-      else col.copy(palette[i % 4]).multiplyScalar(0.6 + on * 1.6);
+      const on = 0.5 + 0.5 * Math.sin(t * 2 + i * 0.9);
+      if (storm) col.set("#ff3b5c").multiplyScalar(i % 2 ? 0.3 + on : 0.15);
+      else if (ok) col.set("#2bd98a").multiplyScalar(0.6 + on);
+      else col.copy(palette[i % 4]).multiplyScalar(0.5 + on * 1.1);
       m.setColorAt(i, col);
     }
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   });
 
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, pts.length]}>
-      <sphereGeometry args={[0.05, 8, 8]} />
+    <instancedMesh key={pts.length} ref={ref} args={[undefined, undefined, pts.length]}>
+      <sphereGeometry args={[0.045, 8, 8]} />
       <meshBasicMaterial toneMapped={false} />
     </instancedMesh>
   );
 }
 
-/** Neighbouring halls with rooftop chillers, like an aerial campus view. */
-function Campus() {
-  const blocks = useMemo(
-    () => [
-      { x: -1, z: -14, w: 20, d: 7 },
-      { x: -1, z: 14, w: 20, d: 7 },
-      { x: 17, z: 0, w: 8, d: 22 },
-      { x: -19, z: 0, w: 8, d: 22 },
-    ],
-    [],
-  );
-  const fans = useMemo(() => {
-    const out: [number, number, number][] = [];
-    for (const b of blocks)
-      for (let x = b.x - b.w / 2 + 1.5; x < b.x + b.w / 2 - 1; x += 2.4)
-        for (let z = b.z - b.d / 2 + 1.5; z < b.z + b.d / 2 - 1; z += 2.4) out.push([x, 1.62, z]);
+/** Snowy campus: decorated trees, a big tree with presents, snow drifts, moon. */
+function Christmas({ layout }: { layout: Layout }) {
+  const { cx, cz, w, d } = layout.hall;
+  const trees = useMemo(() => {
+    const out: { x: number; z: number; s: number }[] = [];
+    const r = rngFrom(`trees:${layout.id}`);
+    const ring = (n: number, off: number) => {
+      for (let i = 0; i < n; i++) {
+        const side = i % 4;
+        const k = (Math.floor(i / 4) + 0.5) / Math.ceil(n / 4) - 0.5;
+        const x = side < 2 ? cx + k * (w + 4) : cx + (side === 2 ? -1 : 1) * (w / 2 + off + r() * 2);
+        const z = side < 2 ? cz + (side === 0 ? -1 : 1) * (d / 2 + off + r() * 2) : cz + k * (d + 4);
+        out.push({ x, z, s: 0.7 + r() * 0.6 });
+      }
+    };
+    ring(16, 2.2);
+    ring(12, 7);
     return out;
-  }, [blocks]);
-  const fanRef = useRef<THREE.InstancedMesh>(null);
-  const unitRef = useRef<THREE.InstancedMesh>(null);
+  }, [layout.id, cx, cz, w, d]);
+  const big = { x: cx - w / 2 - 3.2, z: cz + d / 2 + 3.2, s: 2.3 };
+  const all = useMemo(() => [...trees, big], [trees, big.x, big.z]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cones = useRef<THREE.InstancedMesh>(null);
+  const stars = useRef<THREE.InstancedMesh>(null);
+  const orns = useRef<THREE.InstancedMesh>(null);
+  const drifts = useRef<THREE.InstancedMesh>(null);
+  const ornPts = useMemo(() => {
+    const r = rngFrom(`orn:${layout.id}`);
+    return all.flatMap((t) =>
+      Array.from({ length: t.s > 2 ? 60 : 12 }, () => {
+        const h = r();
+        const a = r() * Math.PI * 2;
+        const rad = (1 - h) * 0.95 * t.s;
+        return [t.x + Math.cos(a) * rad, 0.45 * t.s + h * 2.4 * t.s, t.z + Math.sin(a) * rad] as [number, number, number];
+      }),
+    );
+  }, [all, layout.id]);
+
   useEffect(() => {
     const tmp = new THREE.Object3D();
-    fans.forEach((p, i) => {
-      tmp.position.set(p[0], 1.35, p[2]);
-      tmp.rotation.set(0, 0, 0);
+    all.forEach((t, i) => {
+      [0, 1, 2].forEach((k) => {
+        const rad = [1, 0.78, 0.55][k] * t.s;
+        const hh = [1.3, 1.1, 0.95][k] * t.s;
+        tmp.position.set(t.x, (0.35 + k * 0.75) * t.s + hh / 2, t.z);
+        tmp.scale.set(rad, hh, rad);
+        tmp.updateMatrix();
+        cones.current?.setMatrixAt(i * 3 + k, tmp.matrix);
+      });
+      tmp.position.set(t.x, 3.25 * t.s, t.z);
+      tmp.scale.setScalar(0.16 * t.s);
       tmp.updateMatrix();
-      unitRef.current?.setMatrixAt(i, tmp.matrix);
-      tmp.position.set(...p);
-      tmp.rotation.set(-Math.PI / 2, 0, 0);
+      stars.current?.setMatrixAt(i, tmp.matrix);
+      tmp.position.set(t.x, 0.02, t.z);
+      tmp.scale.set(1.15 * t.s, 0.14, 1.15 * t.s);
       tmp.updateMatrix();
-      fanRef.current?.setMatrixAt(i, tmp.matrix);
+      drifts.current?.setMatrixAt(i, tmp.matrix);
     });
-    if (fanRef.current) fanRef.current.instanceMatrix.needsUpdate = true;
-    if (unitRef.current) unitRef.current.instanceMatrix.needsUpdate = true;
-  }, [fans]);
+    ornPts.forEach((p, i) => {
+      tmp.position.set(...p);
+      tmp.scale.setScalar(1);
+      tmp.updateMatrix();
+      orns.current?.setMatrixAt(i, tmp.matrix);
+    });
+    for (const m of [cones, stars, orns, drifts]) if (m.current) m.current.instanceMatrix.needsUpdate = true;
+  }, [all, ornPts]);
+
+  const col = useMemo(() => new THREE.Color(), []);
+  const palette = useMemo(() => ["#ff3b5c", "#ffbf5a", "#fff4d6", "#6fb8ff"].map((c) => new THREE.Color(c)), []);
+  useFrame(({ clock }) => {
+    const m = orns.current;
+    if (!m) return;
+    const t = clock.elapsedTime;
+    for (let i = 0; i < ornPts.length; i++) {
+      col.copy(palette[i % 4]).multiplyScalar(0.6 + 1.2 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.3)));
+      m.setColorAt(i, col);
+    }
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  });
+
+  const presents: [number, number, number, string][] = [
+    [1.6, 0.2, 0.25, "#c81d3a"],
+    [2.1, -0.6, 0.18, "#1f8a5b"],
+    [1.1, -1.2, 0.22, "#d7a531"],
+    [2.4, 0.9, 0.15, "#c81d3a"],
+    [0.7, 1.4, 0.2, "#e9eef7"],
+  ];
 
   return (
     <group>
-      {blocks.map((b, i) => (
-        <mesh key={i} position={[b.x, 0.6, b.z]} receiveShadow castShadow>
-          <boxGeometry args={[b.w, 1.2, b.d]} />
-          <meshStandardMaterial color="#1c2230" roughness={0.9} />
-        </mesh>
+      {/* snowy ground */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow>
+        <planeGeometry args={[220, 220]} />
+        <meshStandardMaterial color="#232b3d" roughness={1} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[cx, -0.01, cz]} receiveShadow>
+        <circleGeometry args={[Math.max(w, d) * 0.95, 48]} />
+        <meshStandardMaterial color="#323c55" roughness={1} />
+      </mesh>
+      <instancedMesh ref={drifts} args={[undefined, undefined, all.length]} receiveShadow>
+        <sphereGeometry args={[1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshStandardMaterial color="#dfe7f5" roughness={1} />
+      </instancedMesh>
+      <instancedMesh ref={cones} args={[undefined, undefined, all.length * 3]} castShadow>
+        <coneGeometry args={[1, 1, 12]} />
+        <meshStandardMaterial color="#0f3b2c" roughness={0.9} />
+      </instancedMesh>
+      <instancedMesh ref={stars} args={[undefined, undefined, all.length]}>
+        <octahedronGeometry args={[1, 0]} />
+        <meshBasicMaterial color={new THREE.Color("#ffd27a").multiplyScalar(2.2)} toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={orns} args={[undefined, undefined, ornPts.length]}>
+        <sphereGeometry args={[0.06, 8, 8]} />
+        <meshBasicMaterial toneMapped={false} />
+      </instancedMesh>
+      {presents.map(([dx, dz, s, c], i) => (
+        <group key={i} position={[big.x + dx, s / 2, big.z + dz]} rotation-y={i * 0.7}>
+          <mesh castShadow>
+            <boxGeometry args={[s * 2, s, s * 2]} />
+            <meshStandardMaterial color={c} roughness={0.5} />
+          </mesh>
+          <mesh>
+            <boxGeometry args={[s * 2.02, s * 1.02, s * 0.3]} />
+            <meshStandardMaterial color="#f4d27a" metalness={0.6} roughness={0.3} />
+          </mesh>
+          <mesh>
+            <boxGeometry args={[s * 0.3, s * 1.02, s * 2.02]} />
+            <meshStandardMaterial color="#f4d27a" metalness={0.6} roughness={0.3} />
+          </mesh>
+        </group>
       ))}
-      <instancedMesh ref={unitRef} args={[undefined, undefined, fans.length]} castShadow>
-        <boxGeometry args={[2, 0.5, 2]} />
-        <meshStandardMaterial color="#262d3d" roughness={0.7} metalness={0.2} />
-      </instancedMesh>
-      <instancedMesh ref={fanRef} args={[undefined, undefined, fans.length]}>
-        <circleGeometry args={[0.55, 24]} />
-        <meshStandardMaterial color="#1a1f2c" roughness={0.5} />
-      </instancedMesh>
-      {/* ground */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.01, 0]} receiveShadow>
-        <planeGeometry args={[160, 160]} />
-        <meshStandardMaterial color="#0d1018" roughness={1} />
+      <pointLight position={[big.x, 3, big.z]} intensity={10} distance={10} color="#ffbf5a" />
+      {/* moon */}
+      <mesh position={[-55, 38, -80]}>
+        <sphereGeometry args={[4, 32, 32]} />
+        <meshBasicMaterial color={new THREE.Color("#fff3d6").multiplyScalar(1.6)} toneMapped={false} fog={false} />
       </mesh>
     </group>
   );
 }
 
-function Snow({ count = 1800 }) {
+function Snow({ count = 900 }) {
   const ref = useRef<THREE.Points>(null);
   const { positions, speeds } = useMemo(() => {
+    const rand = rngFrom("snow");
     const positions = new Float32Array(count * 3);
     const speeds = new Float32Array(count);
-    const rand = rngFrom("snow");
     for (let i = 0; i < count; i++) {
       positions[i * 3] = (rand() - 0.5) * 60;
       positions[i * 3 + 1] = rand() * 22;
       positions[i * 3 + 2] = (rand() - 0.5) * 50;
-      speeds[i] = 0.4 + rand() * 0.9;
+      speeds[i] = 0.3 + rand() * 0.6;
     }
     return { positions, speeds };
   }, [count]);
 
-  useFrame((_, dt) => {
+  useFrame(({ clock }, dt) => {
     const g = ref.current?.geometry;
     if (!g) return;
     const p = g.attributes.position.array as Float32Array;
-    const t = performance.now() / 1000;
+    const t = clock.elapsedTime;
     for (let i = 0; i < count; i++) {
       p[i * 3 + 1] -= speeds[i] * dt;
-      p[i * 3] += Math.sin(t + i) * 0.004;
+      p[i * 3] += Math.sin(t + i) * 0.003;
       if (p[i * 3 + 1] < 0) p[i * 3 + 1] = 22;
     }
     g.attributes.position.needsUpdate = true;
@@ -332,15 +443,15 @@ function Snow({ count = 1800 }) {
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.08} color="#e8eeff" transparent opacity={0.75} depthWrite={false} sizeAttenuation />
+      <pointsMaterial size={0.07} color="#eef2ff" transparent opacity={0.55} depthWrite={false} sizeAttenuation />
     </points>
   );
 }
 
-/** Red blast-radius arcs from the Grinch to the racks that went down. */
-function BlastArcs() {
+function BlastArcs({ layout }: { layout: Layout }) {
   const phase = useScenario((s) => s.phase);
   const grinch = useScenario((s) => s.grinch);
+  const floor = useScenario((s) => s.floor);
   const lines = useRef<(THREE.Object3D | null)[]>([]);
   useFrame((_, dt) => {
     for (const l of lines.current) {
@@ -348,24 +459,24 @@ function BlastArcs() {
       if (mat) mat.dashOffset -= dt * 1.5;
     }
   });
-  if (!grinch || (phase !== "found" && phase !== "verified")) return null;
-  const src = byId.get("R7")!;
-  const color = phase === "verified" ? "#2bd98a" : "#ff3b5c";
+  if (layout.id !== "prague-1" || !grinch || phase !== "found" || floor === 1) return null;
+  const by = new Map(layout.cabs.map((c) => [c.id, c]));
+  const src = by.get("R7")!;
   return (
     <group>
       {ARC_TARGETS.map((id, i) => {
-        const t = byId.get(id)!;
+        const t = by.get(id)!;
         return (
           <QuadraticBezierLine
             key={id}
             ref={(el) => {
               lines.current[i] = el as unknown as THREE.Object3D;
             }}
-            start={[src.x, CAB.h + 0.1, src.z]}
-            end={[t.x, CAB.h + 0.1, t.z]}
-            mid={[(src.x + t.x) / 2, CAB.h + 2.6 + i * 0.4, src.z - 0.6]}
-            color={color}
-            lineWidth={2.2}
+            start={[src.x, src.h + 0.1, src.z]}
+            end={[t.x, t.h + 0.1, t.z]}
+            mid={[(src.x + t.x) / 2, src.h + 1.6 + i * 0.3, src.z - 0.4]}
+            color="#ff3b5c"
+            lineWidth={2}
             dashed
             dashScale={4}
             dashSize={0.6}
@@ -377,122 +488,94 @@ function BlastArcs() {
   );
 }
 
-function Labels() {
+function GrinchLabel({ layout }: { layout: Layout }) {
   const phase = useScenario((s) => s.phase);
   const grinch = useScenario((s) => s.grinch);
-  const selected = useScenario((s) => s.selectedRack);
-  const r7 = byId.get("R7")!;
-  const r1 = byId.get("R1")!;
-  const sel = selected ? byId.get(selected) : null;
+  const floor = useScenario((s) => s.floor);
+  const r7 = layout.cabs.find((c) => c.id === "R7");
+  if (layout.id !== "prague-1" || !r7 || !grinch || phase !== "found" || floor === 1) return null;
   return (
-    <>
-      {grinch && (phase === "found" || phase === "verified") && (
-        <Html position={[r7.x, CAB.h + 0.6, r7.z]} center distanceFactor={12} zIndexRange={[20, 0]}>
-          <div className="pointer-events-none w-max -translate-y-6 rounded-md border border-grinch/60 bg-black/75 px-2.5 py-1.5 shadow-[0_0_24px_rgba(163,230,53,0.35)] backdrop-blur">
-            <div className="font-mono text-[9px] uppercase tracking-widest text-grinch/80">Grinch here · rack R7</div>
-            <div className="text-[13px] font-medium text-grinch">SW-14 · ACL line 40 changed 02:58</div>
-          </div>
-        </Html>
-      )}
-      {phase === "calm" && (
-        <Html position={[r1.x, CAB.h + 0.4, r1.z]} center distanceFactor={22}>
-          <div className="pointer-events-none w-max rounded-md border border-white/10 bg-black/60 px-2 py-1 backdrop-blur">
-            <div className="font-mono text-[9px] uppercase tracking-widest text-white/50">Row B · R1–R10</div>
-            <div className="text-[12px] text-amber-200">22.4°C · all nominal</div>
-          </div>
-        </Html>
-      )}
-      {(phase === "storm" || phase === "found") && (
-        <Html position={[r1.x, CAB.h + 0.4, r1.z]} center distanceFactor={12}>
-          <div className="pointer-events-none w-max rounded-md border border-alert/40 bg-black/70 px-2 py-1 backdrop-blur">
-            <div className="font-mono text-[9px] uppercase tracking-widest text-white/50">Rack R1 · web-01</div>
-            <div className="text-[12px] text-alert">180 alerts · db timeout</div>
-          </div>
-        </Html>
-      )}
-      {sel && sel.id !== "R7" && (
-        <Html position={[sel.x, CAB.h + 0.4, sel.z]} center distanceFactor={12}>
-          <div className="pointer-events-none w-max rounded-md border border-primary/40 bg-black/70 px-2 py-1 backdrop-blur">
-            <div className="font-mono text-[9px] uppercase tracking-widest text-white/50">Rack {sel.id}</div>
-            <div className="text-[12px] text-primary">{sel.named ? "2× N9K-C93180YC-FX · 18 servers" : "filler · 42U"}</div>
-          </div>
-        </Html>
-      )}
-    </>
+    <Html position={[r7.x, r7.h + 0.5, r7.z]} center distanceFactor={13} zIndexRange={[20, 0]}>
+      <div className="pointer-events-none w-max -translate-y-6 rounded-md border border-grinch/60 bg-black/80 px-2.5 py-1.5 shadow-[0_0_24px_rgba(163,230,53,0.3)]">
+        <div className="font-mono text-[9px] uppercase tracking-widest text-grinch/80">Grinch · rack R7 · F1</div>
+        <div className="text-[13px] font-medium text-grinch">SW-14 · ACL line 40 · 02:58</div>
+      </div>
+    </Html>
   );
 }
 
-const FLY_FROM = new THREE.Vector3(2, 48, 10);
-const FLY_TO = new THREE.Vector3(10.5, 9.5, 13);
+type Anim = { t0: number | null; done: boolean; from: THREE.Vector3; to: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3; ms: number };
 
-/** Fly in from above, then hand over to OrbitControls. Re-focus on the Grinch when found. */
-function CameraRig() {
+/** Fly to each site/floor framing; move towards the Grinch when found. */
+function CameraRig({ layout }: { layout: Layout }) {
   const { camera } = useThree();
-  const grinch = useScenario((s) => s.grinch);
-  const start = useRef<number | null>(null);
-  const focus = useRef<number | null>(null);
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
+  const grinch = useScenario((s) => s.grinch);
+  const floor = useScenario((s) => s.floor);
+  const anim = useRef<Anim | null>(null);
+
   useEffect(() => {
-    if (grinch) focus.current = performance.now();
-  }, [grinch]);
+    const { cx, cz, w, d } = layout.hall;
+    const two = layout.floors.length > 1 && floor === "all";
+    const r = Math.max(w, d * 1.3) * (two ? 1.35 : 1.15);
+    const ty = two ? FLOOR_H * 0.45 : 0;
+    let to = new THREE.Vector3(cx + r * 0.5, ty + r * 0.62, cz + r * 0.92);
+    let toT = new THREE.Vector3(cx + r * 0.12, ty, cz);
+    if (grinch && layout.id === "prague-1" && floor !== 1) {
+      const r7 = layout.cabs.find((c) => c.id === "R7")!;
+      toT = new THREE.Vector3(r7.x - 1.5, 1.5, r7.z);
+      to = new THREE.Vector3(r7.x + 5, 11, r7.z + 13);
+    }
+    const first = anim.current === null;
+    anim.current = {
+      t0: null,
+      done: false,
+      from: first ? new THREE.Vector3(cx, r * 2.2, cz + 4) : camera.position.clone(),
+      to,
+      fromT: controls?.target.clone() ?? toT.clone(),
+      toT,
+      ms: first ? 2600 : 1300,
+    };
+  }, [layout, grinch, floor, camera, controls]);
+
   useFrame(() => {
-    start.current ??= performance.now();
-    const t = (performance.now() - start.current) / 2800;
-    if (t < 1) {
-      const e = 1 - Math.pow(1 - t, 3);
-      camera.position.lerpVectors(FLY_FROM, FLY_TO, e);
-      if (controls) {
-        controls.target.set(1.5, 0, 0);
-        controls.update();
-      } else camera.lookAt(1.5, 0, 0);
-    }
-    if (focus.current && controls) {
-      const f = (performance.now() - focus.current) / 1800;
-      if (f < 1) {
-        const r7 = byId.get("R7")!;
-        controls.target.lerp(new THREE.Vector3(r7.x, 1, r7.z), 0.06);
-        camera.position.lerp(new THREE.Vector3(r7.x + 6, 12, r7.z + 14), 0.04);
-        controls.update();
-      }
-    }
+    const a = anim.current;
+    if (!a || a.done) return;
+    a.t0 ??= performance.now();
+    const k = Math.min(1, (performance.now() - a.t0) / a.ms);
+    const e = 1 - Math.pow(1 - k, 3);
+    camera.position.lerpVectors(a.from, a.to, e);
+    if (controls) {
+      controls.target.lerpVectors(a.fromT, a.toT, e);
+      controls.update();
+    } else camera.lookAt(a.toT);
+    if (k >= 1) a.done = true;
   });
   return null;
 }
 
 export default function DcScene() {
+  const site = useScenario((s) => s.site);
   const selectRack = useScenario((s) => s.selectRack);
+  const layout = useMemo(() => layoutFor(site), [site]);
   return (
-    <Canvas
-      shadows
-      dpr={[1, 2]}
-      camera={{ position: [2, 48, 10], fov: 40, near: 0.1, far: 200 }}
-      gl={{ antialias: true }}
-      onPointerMissed={() => selectRack(null)}
-    >
-      <color attach="background" args={["#07080d"]} />
-      <fog attach="fog" args={["#07080d", 30, 75]} />
-      <ambientLight intensity={0.35} />
-      <hemisphereLight args={["#9fb0ff", "#0b0c14", 0.35]} />
-      <directionalLight position={[10, 18, 6]} intensity={1.1} castShadow shadow-mapSize={[2048, 2048]} />
-      <pointLight position={[-4, 4, 0]} intensity={8} color="#ffbf5a" distance={14} />
-      <Hall />
-      <Racks />
-      <Campus />
-      <BlastArcs />
-      <Labels />
+    <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 40, 8], fov: 40, near: 0.1, far: 300 }} onPointerMissed={() => selectRack(null)}>
+      <color attach="background" args={["#070a12"]} />
+      <fog attach="fog" args={["#070a12", 30, 95]} />
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={["#a9b8ff", "#1a2030", 0.45]} />
+      <directionalLight position={[-12, 20, -8]} intensity={0.9} color="#cdd8ff" castShadow shadow-mapSize={[1024, 1024]} />
+      <Christmas layout={layout} />
+      <Building layout={layout} />
+      <Racks layout={layout} />
+      <BlastArcs layout={layout} />
+      <GrinchLabel layout={layout} />
       <Snow />
-      <CameraRig />
-      <OrbitControls
-        makeDefault
-        enableDamping
-        target={[1.5, 0, 0]}
-        maxPolarAngle={Math.PI / 2.35}
-        minDistance={8}
-        maxDistance={60}
-      />
+      <CameraRig layout={layout} />
+      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.3} minDistance={5} maxDistance={80} />
       <EffectComposer>
-        <Bloom intensity={1.15} luminanceThreshold={0.55} luminanceSmoothing={0.2} mipmapBlur />
-        <Vignette offset={0.25} darkness={0.75} />
+        <Bloom intensity={1} luminanceThreshold={0.55} luminanceSmoothing={0.2} mipmapBlur />
+        <Vignette offset={0.25} darkness={0.7} />
       </EffectComposer>
     </Canvas>
   );

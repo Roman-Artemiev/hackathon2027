@@ -127,6 +127,5 @@ function syncStore(m: UIMessage, s: ReturnType<typeof useScenario.getState>) {
         s.setPhase("found");
       }
     }
-    if (name === "ipf_path" && out.status === "ok" && s.phase === "found") s.setPhase("verified");
   }
 }

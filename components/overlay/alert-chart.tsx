@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { generateAlertStorm } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
-import { STEPS, stepIndex, useScenario } from "@/lib/store";
+import { useScenario } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useCountUp } from "./incident-card";
 import { Eyebrow, Panel } from "./panel";
@@ -25,13 +25,14 @@ function useSeries() {
 export function AlertChart() {
   const phase = useScenario((s) => s.phase);
   const raw = useSeries();
-  const idx = stepIndex(phase);
+  const view = useScenario((st) => st.view);
   const series = phase === "calm" ? raw.map(() => 0) : phase === "rolledBack" ? raw.map((v, i) => (i < 18 ? v : 0)) : raw;
   const live = phase === "calm" || phase === "rolledBack" ? 0 : Math.max(...raw.slice(-4));
   const shown = useCountUp(live, 800);
+  if (view !== "overview") return null;
 
-  const W = 470;
-  const H = 120;
+  const W = 430;
+  const H = 96;
   const max = Math.max(...raw) * 1.15;
   const pts = series.map((v, i) => [(i / (BINS - 1)) * W, H - (v / max) * H] as const);
   const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
@@ -40,7 +41,7 @@ export function AlertChart() {
   const stroke = phase === "rolledBack" ? "#2bd98a" : "#ff8a3d";
 
   return (
-    <Panel className="absolute bottom-6 left-6 w-[520px] p-4">
+    <Panel className="absolute bottom-5 left-5 w-[460px] p-4">
       <div className="flex items-start justify-between">
         <Eyebrow>
           Alerts / 30s · Better Stack · <span className="text-white/70">live</span>
@@ -50,24 +51,13 @@ export function AlertChart() {
           <span className="ml-1 font-mono text-[10px] text-white/40">/30s</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${W} ${H + 4}`} className="mt-3 h-[124px] w-full overflow-visible">
+      <svg viewBox={`0 0 ${W} ${H + 4}`} className="mt-2 h-[100px] w-full overflow-visible">
         <defs>
           <linearGradient id="ac-fill" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor={stroke} stopOpacity="0.35" />
             <stop offset="1" stopColor={stroke} stopOpacity="0" />
           </linearGradient>
         </defs>
-        {[0, 1, 2, 3].map((i) => (
-          <rect
-            key={i}
-            x={(i * W) / 4}
-            y={0}
-            width={W / 4}
-            height={H}
-            className={cn("transition-colors", i === idx ? "fill-white/[0.05]" : "fill-transparent")}
-            stroke="rgba(255,255,255,0.06)"
-          />
-        ))}
         <line x1={0} x2={W} y1={H * 0.55} y2={H * 0.55} stroke="rgba(255,255,255,0.25)" strokeDasharray="3 4" />
         <line x1={changeX} x2={changeX} y1={0} y2={H} stroke="#a3e635" strokeOpacity={phase === "calm" ? 0 : 0.8} strokeDasharray="2 3" />
         {phase !== "calm" && (
@@ -79,13 +69,6 @@ export function AlertChart() {
         <path d={line} fill="none" stroke={stroke} strokeWidth={1.8} className="transition-all duration-700" />
         {phase !== "calm" && <circle cx={pts.at(-1)![0]} cy={pts.at(-1)![1]} r={3.5} fill={stroke} />}
       </svg>
-      <div className="mt-2 grid grid-cols-4 font-mono text-[10px] uppercase tracking-[0.14em]">
-        {STEPS.map((s, i) => (
-          <span key={s.key} className={cn("text-center", i === idx ? "text-white" : "text-white/35")}>
-            {s.key} · {s.label}
-          </span>
-        ))}
-      </div>
     </Panel>
   );
 }
