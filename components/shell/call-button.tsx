@@ -16,6 +16,9 @@ export function CallButton() {
   const poll = useRef<number | null>(null);
 
   useEffect(() => () => void (poll.current && clearInterval(poll.current)), []);
+  // Pre-build the voice + upload for the current phase, so a click only has to dial.
+  const warm = (p: string) => void fetch(`/api/call?warm=1&phase=${p}`).catch(() => {});
+  useEffect(() => warm(phase), [phase]);
 
   const call = async () => {
     if (state === "dialing" || state === "live") return;
@@ -52,6 +55,7 @@ export function CallButton() {
   return (
     <button
       onClick={call}
+      onPointerEnter={() => warm(phase)}
       disabled={state === "dialing" || state === "live"}
       title="Rudolph calls the on-call engineer with the incident summary"
       className={cn(

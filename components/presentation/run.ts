@@ -1,6 +1,6 @@
 "use client";
 
-import { enterSlide, freshClock, isPristine, startClock, toggleClock, type Clock } from "./clock";
+import { enterSlide, freshClock, isPristine, startLate, toggleClock, type Clock } from "./clock";
 import { slideFor, slides } from "./slides";
 
 /* Where the pitch is: the slide, the step inside it, and the clock. One reducer moves all three,
@@ -21,6 +21,21 @@ export type Action = Move & { now: number };
 export const indexOf = (id: string) => Math.max(0, slides.findIndex((s) => s.id === id));
 export const stepsOf = (index: number) => slides[index]?.steps ?? 1;
 
+/* The live part: the first slide that shows the app (-1 if none), and where "Exit live" goes,
+   the first slide after this one that is not live. */
+export const firstLive = () => slides.findIndex((s) => s.live);
+export const afterLive = (index: number) => {
+  const i = slides.findIndex((s, j) => j > index && !s.live);
+  return i < 0 ? slides.length - 1 : i;
+};
+
+/* What the presenter is told to do on a live slide. */
+const CUES: Record<string, string> = { "live-call": "Press Call in the app", "live-demo": "Press Demo · 30s" };
+export const cueFor = (index: number) => {
+  const s = slides[index];
+  return s.live ? (s.cue ?? CUES[s.id] ?? "The app is on screen") : null;
+};
+
 /* Seconds planned before a slide starts: where the clock should read on arrival. */
 export const plannedStart = (index: number) => slides.slice(0, index).reduce((sum, s) => sum + s.seconds, 0) * 1000;
 
@@ -28,8 +43,10 @@ function show(run: Run, index: number, step: number, now: number): Run {
   const to = slides[Math.max(0, Math.min(slides.length - 1, index))];
   let clock = run.clock;
   if (to.id !== run.id) {
-    /* The first move off the cover starts the clock, unless T started it already. */
-    if (indexOf(run.id) === 0 && isPristine(clock)) clock = startClock(clock, now);
+    /* The first move off the cover starts the clock, unless T started it already. The cover's
+       own line was said by then, so its seconds count as run: the judges' watch started when the
+       talking did, and the pace reads true from the first slide on. */
+    if (indexOf(run.id) === 0 && isPristine(clock)) clock = startLate(clock, now, slides[0].seconds * 1000);
     clock = enterSlide(clock, to.id, now);
   }
   return { id: to.id, step: Math.max(0, Math.min(stepsOf(slides.indexOf(to)) - 1, step)), clock };

@@ -92,47 +92,93 @@ export async function speak(text: string, voice: string, key: string): Promise<{
   return { wav: new Blob([head.buffer, new Uint8Array(pcm)], { type: "audio/wav" }), secs: Math.ceil(pcm.length / (RATE * 2)) };
 }
 
-/** Speak `text` with ElevenLabs and dial the configured number. Returns the Telnyx call id. */
+/** The Telnyx Call Control app id, looked up (or created) once per server process. */
+let connection: Promise<string> | null = null;
+function connectionId(key: string): Promise<string> {
+  connection ??= (async () => {
+    let [app] = await tx<{ id: string }[]>(key, `/call_control_applications?filter[application_name][contains]=${APP_NAME}`);
+    if (!app) {
+      const [profile] = await tx<{ id: string }[]>(key, "/outbound_voice_profiles");
+      app = await tx<{ id: string }>(key, "/call_control_applications", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          application_name: APP_NAME,
+          webhook_event_url: read("TELNYX_WEBHOOK_URL") ?? "https://example.com/telnyx-webhook",
+          outbound: { outbound_voice_profile_id: profile.id },
+        }),
+      });
+    }
+    return app.id;
+  })();
+  connection.catch(() => (connection = null));
+  return connection;
+}
+
+type Prepared = { media_name: string; secs: number };
+/** Spoken + uploaded audio, keyed by script text. Uploads live 1h on Telnyx; we reuse them for 45 min. */
+const audio = new Map<string, { at: number; ready: Promise<Prepared> }>();
+const AUDIO_TTL = 45 * 60_000;
+
+/** TTS + upload to Telnyx media storage, once per script. Clicking "Call" then only has to dial. */
+function prepare(text: string): Promise<Prepared> {
+  const hit = audio.get(text);
+  if (hit && Date.now() - hit.at < AUDIO_TTL) return hit.ready;
+  const c = callConfig();
+  if (!c.telnyx || !c.eleven) return Promise.reject(new Error("TELNYX_API_KEY or ELEVENLABS_API_KEY missing"));
+  const { telnyx, eleven, voice } = c;
+  const ready = (async () => {
+    const { wav, secs } = await speak(text, voice, eleven);
+    const media_name = `rudolph-${Date.now()}`;
+    const fd = new FormData();
+    fd.append("media", wav, `${media_name}.wav`);
+    fd.append("media_name", media_name);
+    fd.append("ttl_secs", "3600");
+    await tx(telnyx, "/media", { method: "POST", body: fd });
+    return { media_name, secs };
+  })();
+  ready.catch(() => audio.delete(text));
+  audio.set(text, { at: Date.now(), ready });
+  return ready;
+}
+
+/** Scripts per phase, cached briefly so a click doesn't wait on scoring/alert fetches. */
+const scripts = new Map<CallPhase, { at: number; text: Promise<string> }>();
+export function cachedScript(phase: CallPhase): Promise<string> {
+  const hit = scripts.get(phase);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.text;
+  const text = callScript(phase);
+  text.catch(() => scripts.delete(phase));
+  scripts.set(phase, { at: Date.now(), text });
+  return text;
+}
+
+/** Pre-build everything for this phase (script, voice, upload, app id) so the call goes out the moment it's clicked. */
+export async function warmCall(phase: CallPhase): Promise<void> {
+  const c = callConfig();
+  if (!c.to || !c.telnyx || !c.eleven) return;
+  await Promise.all([cachedScript(phase).then(prepare), connectionId(c.telnyx)]);
+}
+
+/** Dial the configured number and play `text` (pre-warmed audio when available). Returns the Telnyx call id. */
 export async function placeCall(text: string): Promise<{ callId: string; to: string }> {
   const c = callConfig();
   if (!c.to) throw new Error("CALL_TO_NUMBER is not set");
   if (!c.telnyx || !c.eleven) throw new Error("TELNYX_API_KEY or ELEVENLABS_API_KEY missing");
 
-  const { wav, secs: speechSecs } = await speak(text, c.voice, c.eleven);
-
-  const [profile] = await tx<{ id: string }[]>(c.telnyx, "/outbound_voice_profiles");
-  let [app] = await tx<{ id: string }[]>(c.telnyx, `/call_control_applications?filter[application_name][contains]=${APP_NAME}`);
-  if (!app) {
-    app = await tx<{ id: string }>(c.telnyx, "/call_control_applications", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        application_name: APP_NAME,
-        webhook_event_url: read("TELNYX_WEBHOOK_URL") ?? "https://example.com/telnyx-webhook",
-        outbound: { outbound_voice_profile_id: profile.id },
-      }),
-    });
-  }
-
-  const media_name = `rudolph-${Date.now()}`;
-  const fd = new FormData();
-  fd.append("media", wav, `${media_name}.wav`);
-  fd.append("media_name", media_name);
-  fd.append("ttl_secs", "3600");
-  await tx(c.telnyx, "/media", { method: "POST", body: fd });
-
+  const [{ media_name, secs }, connection_id] = await Promise.all([prepare(text), connectionId(c.telnyx)]);
   const call = await tx<{ call_control_id: string }>(c.telnyx, "/calls", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ connection_id: app.id, to: c.to, from: c.from, media_name, time_limit_secs: 60 }),
+    body: JSON.stringify({ connection_id, to: c.to, from: c.from, media_name, time_limit_secs: 60 }),
   });
-  speech.set(call.call_control_id, speechSecs);
+  speech.set(call.call_control_id, secs);
   return { callId: call.call_control_id, to: c.to };
 }
 
 const speech = new Map<string, number>();
-// call_duration may include ringing, so leave room for ~12s of ring before cutting the message.
-const RING_MARGIN = 14;
+// call_duration counts from answer (verified on Telnyx call events), so hang up 2s after the message ends.
+const END_PAD = 2;
 
 /** Polled by the UI every 2s. Also hangs up once the call has lasted as long as the message (60s hard cap otherwise). */
 export async function callStatus(callId: string): Promise<{ alive: boolean; duration: number | null }> {
@@ -141,7 +187,7 @@ export async function callStatus(callId: string): Promise<{ alive: boolean; dura
   const id = encodeURIComponent(callId);
   const s = await tx<{ is_alive?: boolean; call_duration?: number }>(c.telnyx, `/calls/${id}`);
   const secs = speech.get(callId);
-  if (s.is_alive && secs !== undefined && (s.call_duration ?? 0) >= secs + RING_MARGIN) {
+  if (s.is_alive && secs !== undefined && (s.call_duration ?? 0) >= secs + END_PAD) {
     await tx(c.telnyx, `/calls/${id}/actions/hangup`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
     speech.delete(callId);
     return { alive: false, duration: s.call_duration ?? null };

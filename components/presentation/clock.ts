@@ -31,6 +31,8 @@ export const isRunning = (c: Clock) => c.since !== null;
 export const isPristine = (c: Clock) => c.since === null && c.banked === 0;
 
 export const startClock = (c: Clock, now: number): Clock => (c.since === null ? { ...c, since: now } : c);
+/* Started a little late: `ms` already went by before anyone pressed anything. */
+export const startLate = (c: Clock, now: number, ms: number): Clock => ({ ...c, since: now, banked: c.banked + ms });
 export const pauseClock = (c: Clock, now: number): Clock => (c.since === null ? c : { ...c, banked: elapsed(c, now), since: null });
 export const toggleClock = (c: Clock, now: number) => (isRunning(c) ? pauseClock(c, now) : startClock(c, now));
 

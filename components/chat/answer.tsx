@@ -124,7 +124,7 @@ export function Answer({ text, typing }: { text: string; typing: boolean }) {
             const detail = cut > 0 ? b.text.slice(cut + 2, -1) : "";
             const parts = place.split(" · ");
             return (
-              <div key={i} className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5">
+              <div key={i} data-demo="ans-where" className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5">
                 <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-primary/80">
                   <MapPoint className="size-3.5" />
                   Where to go
@@ -144,7 +144,7 @@ export function Answer({ text, typing }: { text: string; typing: boolean }) {
           }
           case "summary":
             return (
-              <div key={i} className="rounded-xl bg-white/[0.04] px-3 py-2.5">
+              <div key={i} data-demo="ans-what" className="rounded-xl bg-white/[0.04] px-3 py-2.5">
                 <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/35">What happened</div>
                 <p className="mt-0.5 text-[13.5px] leading-relaxed text-white/90">
                   <Inline text={b.text} />
@@ -155,7 +155,7 @@ export function Answer({ text, typing }: { text: string; typing: boolean }) {
           case "cause": {
             const v = b.verdict ? VERDICT[b.verdict] : null;
             return (
-              <div key={i} className={cn("rounded-xl border px-3 py-2.5", v?.edge ?? "border-white/[0.06]")}>
+              <div key={i} data-demo={b.verdict === "root" ? "ans-root" : undefined} className={cn("rounded-xl border px-3 py-2.5", v?.edge ?? "border-white/[0.06]")}>
                 <div className="flex items-center gap-2">
                   <span className="grid size-5 shrink-0 place-items-center rounded-full bg-white/[0.07] text-[10.5px] font-semibold tabular-nums text-white/70">{b.rank}</span>
                   <span className="truncate font-mono text-[12.5px] font-medium text-white">{b.host}</span>
@@ -212,7 +212,7 @@ export function Answer({ text, typing }: { text: string; typing: boolean }) {
             );
           case "recommend":
             return (
-              <div key={i} className="flex gap-2.5 rounded-xl bg-grinch/10 px-3 py-2.5 ring-1 ring-inset ring-grinch/20">
+              <div key={i} data-demo="ans-fix" className="flex gap-2.5 rounded-xl bg-grinch/10 px-3 py-2.5 ring-1 ring-inset ring-grinch/20">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0 text-grinch" />
                 <div>
                   <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-grinch/70">Recommendation</div>

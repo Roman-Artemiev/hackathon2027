@@ -1,42 +1,36 @@
 "use client";
 
-import { Eyebrow, In, Slide, Title } from "../parts";
 import type { SlideDef } from "../types";
+import { CallOverlay, DemoOverlay } from "./demo-overlay";
 
-/* STUB: replace with the real slides. Keep ids, chapters, seconds and the spirit of the notes. */
+/* The live part, in the real app: the presenters press Call (a real phone call), then
+   Demo · 30s (the app's guided tour). Both slides are `live`: the shell shows the app full-window
+   and draws these small overlays on top of it (demo-overlay.tsx). Nothing here presses anything
+   by itself. */
 export const demoSlides: SlideDef[] = [
   {
-    id: "demo",
-    chapter: "demo",
-    title: "Live demo",
-    tone: "night",
-    seconds: 30,
-    notes:
-      "Let me show you. This is Prague-1, live. The storm hits. I ask Rudolph to find the Grinch in INC-1207. Watch the tool calls. Four seconds later: SW-14.",
-    render: () => (
-      <Slide>
-        <In>
-          <Eyebrow dot="gold">Live demo</Eyebrow>
-          <Title className="mt-6">Find the Grinch in INC-1207</Title>
-        </In>
-      </Slide>
-    ),
+    id: "live-call",
+    chapter: "live",
+    title: "Live: the call",
+    tone: "dark",
+    live: true,
+    state: "storm",
+    cue: "Press Call in the app",
+    seconds: 10,
+    notes: "Press Call. At 3 a.m. nobody reads a dashboard, so Rudolph phones the on-call engineer. Listen.",
+    render: () => <CallOverlay />,
   },
   {
-    id: "found",
-    chapter: "demo",
-    title: "Found: SW-14",
-    tone: "pine",
-    seconds: 14,
+    id: "live-demo",
+    chapter: "live",
+    title: "Live: 30-second demo",
+    tone: "dark",
+    live: true,
+    state: "hunt",
+    cue: "Press Demo · 30s in the app",
+    seconds: 30,
     notes:
-      "Switch 14, rack 7. One ACL line flipped from permit to deny at 02:58, by j.novak, no ticket. 64 percent of the alerts sit behind it. Before it rolls back, Rudolph checks the path in IP Fabric, so the fix is safe.",
-    render: () => (
-      <Slide tone="pine">
-        <In>
-          <Eyebrow dot="grinch">Found the Grinch</Eyebrow>
-          <Title className="mt-6">SW-14 · ACL line 40 · 02:58</Title>
-        </In>
-      </Slide>
-    ),
+      "Press Demo. Prague-1, Christmas Eve. 500 alerts in four minutes. Rudolph pulls the incident from Better Stack, diffs the IP Fabric snapshots, checks the path and scores every change. Code picks the cause, Grok explains it. SW-14: one ACL line, no ticket. The rollback is checked first. One click, and 500 alerts go to zero.",
+    render: () => <DemoOverlay />,
   },
 ];

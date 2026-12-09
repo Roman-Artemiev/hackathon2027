@@ -11,7 +11,6 @@ import { incidentLabel } from "@/lib/client/incident";
 import { INCIDENT_SNAPSHOT, useScenario } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CallButton } from "./call-button";
-import { SourceBadges } from "./sources";
 
 function useIncidentClock() {
   const [now, setNow] = useState<string | null>(null);
@@ -64,11 +63,7 @@ export function Topbar() {
         )}
       </nav>
 
-      <div className="ml-auto">
-        <SourceBadges />
-      </div>
-
-      <Link href="/snapshots" className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] tabular-nums text-white/50 transition hover:bg-white/[0.05] hover:text-white/80">
+      <Link href="/snapshots" className="ml-auto flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] tabular-nums text-white/50 transition hover:bg-white/[0.05] hover:text-white/80">
         <span className={cn("size-1.5 rounded-full", incident && phase !== "rolledBack" ? "bg-alert shadow-[0_0_6px_var(--alert)]" : "bg-ok")} />
         Snapshot #{snap.num} · {live ? `${clock ?? "--:--:--"} UTC` : new Date(snap.tsStart).toISOString().slice(5, 16).replace("T", " ")}
       </Link>

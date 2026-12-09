@@ -3,19 +3,28 @@ import { closingSlides } from "./closing";
 import { demoSlides } from "./demo";
 import { insightSlides } from "./insight";
 import { openingSlides } from "./opening";
+import { stackSlides } from "./stack";
 
-/* The 2-minute pitch, in the order it is told. Each file owns its slides:
-   opening.tsx  cover, problem (the 500-alert storm)
-   insight.tsx  insight (when vs what), how it works (Grok + 4 tools, code picks, Grok explains)
-   demo.tsx     live demo, found the Grinch (SW-14 diff, blast radius, safe rollback)
-   closing.tsx  the phone call, the numbers, thank you */
-export const slides: SlideDef[] = [...openingSlides, ...insightSlides, ...demoSlides, ...closingSlides];
+/* The pitch, about 2:00, in the order it is told. The first part follows the team's script
+   (~68s of slides), then the live part in the real app (call 10s, 30-second demo), then a short
+   ending. Each file owns its slides:
+   opening.tsx  eve 7s ("Imagine it's Christmas Eve"), problem 6s (500 alerts), cost 8s (not just
+                you: what outages cost), grinch 7s (a Grinch is hiding; how do you find him?)
+   insight.tsx  insight 12s (Better Stack: what broke and when; IP Fabric: how the network works
+                and what changed; someone must connect the dots), rudolph 15s (meet Rudolph,
+                powered by Grok), why 13s (back to their families; 500 alerts, one Grinch, one
+                Christmas; let's go Grinch hunting)
+   demo.tsx     live-call 10s, live-demo 30s: the real app, full-window (SlideDef.live)
+   stack.tsx    stack 6s: under the hood, what is live
+   closing.tsx  close 5s: the result and thank you
+   The live part is slides 8 and 9 of 11 (about 64% to 82% of the deck). */
+export const slides: SlideDef[] = [...openingSlides, ...insightSlides, ...demoSlides, ...stackSlides, ...closingSlides];
 
 export const chapterLabel: Record<ChapterId, string> = {
   problem: "Problem",
   solution: "Rudolph",
-  demo: "Demo",
-  impact: "Impact",
+  live: "Live",
+  impact: "Result",
 };
 
 /* The slide a link opens: the one named, or the cover. */
