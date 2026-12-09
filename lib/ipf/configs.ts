@@ -14,6 +14,7 @@ export type ConfigVersion = {
 };
 
 const lastTs = SNAPSHOTS[0].tsStart;
+const prevTs = SNAPSHOTS[1].tsStart;
 
 /** Scenario changes + background noise: ~2% of devices changed in the last 7 days. */
 export function recentChanges(net: Network): Map<string, number> {
@@ -23,8 +24,9 @@ export function recentChanges(net: Network): Map<string, number> {
     if (d.p.devType === "ap" || out.has(d.hostname)) continue;
     const r = rngFrom(`chg:${d.hostname}`);
     if (r() < 0.02) {
-      // Keep the 30 min incident window clean except for the scenario's own changes.
-      let ts = lastTs - int(r, 2 * 3600, 7 * 86400) * 1000;
+      // Background noise lands before the "before" snapshot, so comparing the scenario's two
+      // snapshots returns exactly the scenario's changes.
+      let ts = prevTs - int(r, 3600, 7 * 86400) * 1000;
       ts -= ts % 60_000;
       out.set(d.hostname, ts);
     }
@@ -87,12 +89,32 @@ export function torAclLines(d: Device, version: "current" | "previous"): { seq: 
   return lines;
 }
 
+const isScenarioHost = (h: string) => scenario.changes.some((c) => c.hostname === h);
+
+/** Background (non-scenario) changes need a real config difference between versions. */
+function noiseLines(v: ConfigVersion): string[] {
+  const d = v.device;
+  if (isScenarioHost(d.hostname)) return [];
+  const changed = v.version === "previous" || v.relatedHash !== null;
+  if (!changed) return [];
+  const cur = v.version === "current";
+  switch (int(rngFrom(`noise:${d.hostname}`), 0, 2)) {
+    case 0:
+      return [cur ? "logging host 10.0.0.61" : "logging host 10.0.0.60"];
+    case 1:
+      return [`snmp-server location ${d.site.city}${cur ? ` ${d.site.siteName}` : ""}`];
+    default:
+      return cur ? ["ip ssh version 2", "ip ssh time-out 60"] : ["ip ssh version 2"];
+  }
+}
+
 export function renderConfig(v: ConfigVersion): string {
   const d = v.device;
   const out: string[] = [];
   const f = d.p.family;
   if (f === "pan-os" || f === "fortigate" || f === "big-ip" || f === "viptela" || f === "arubacx") {
     out.push(`# ${d.p.model} ${d.version}`, `# hostname ${d.hostname}`, `# config hash ${v.hash}`, `set deviceconfig system hostname ${d.hostname}`);
+    for (const l of noiseLines(v)) out.push(`set deviceconfig system ${l}`);
     for (const [i, link] of d.ports) out.push(`set network interface ethernet ${d.p.ifName(i, false)} comment "to ${link.remote.hostname}"`);
     if (d.hostname === "FW-1" && v.version === "current") out.push("set address-group CDN static [ 104.16.0.0/13 ]");
     return out.join("\n") + "\n";
@@ -113,6 +135,7 @@ export function renderConfig(v: ConfigVersion): string {
     "!",
     "ntp server 10.0.0.123 prefer",
     "snmp-server community ******** RO SNMP-ACL",
+    ...noiseLines(v),
     "!",
   );
   if (d.role === "tor") {
