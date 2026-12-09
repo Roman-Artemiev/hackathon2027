@@ -19,19 +19,11 @@ export function Lockup({ Art, uid, size, color = "#ffffff" }: Props) {
       <span className="block shrink-0" style={{ width: size, height: size }}>
         <Art uid={uid} className="block size-full" />
       </span>
-      <span className="flex flex-col whitespace-nowrap" style={{ fontFamily: APPLE_SANS, color }}>
-        <span
-          className="leading-none"
-          style={{ fontWeight: 600, fontSize: Math.round(size * 0.44), letterSpacing: "-0.03em" }}
-        >
-          Rudolph
-        </span>
-        <span
-          className="leading-none opacity-55"
-          style={{ fontWeight: 500, fontSize: Math.max(10, Math.round(size * 0.17)), letterSpacing: "-0.005em", marginTop: Math.round(size * 0.09) }}
-        >
-          Grinch Hunter
-        </span>
+      <span
+        className="whitespace-nowrap leading-none"
+        style={{ fontFamily: APPLE_SANS, fontWeight: 600, fontSize: Math.round(size * 0.46), letterSpacing: "-0.03em", color }}
+      >
+        Rudolph
       </span>
     </span>
   );

@@ -1,0 +1,38 @@
+<!-- mergit wordmark paths from mergit_web. The m and the i dot are coral.
+     ergit and the eye dots are cream on a dark skin and ink on a light skin. -->
+<svg xmlns="http://www.w3.org/2000/svg" id="logo" viewBox="20 22 1045 350" fill="none">
+  <style>
+    #logo { color-scheme: light dark; }
+    #letters, #dot-1, #dot-2 { fill: #FBF8F0; }
+  </style>
+  <g id="letter-m" fill="#FBF8F0">
+    <path
+      id="m-body"
+      d="M25 292V110H82V124C95 111 108 105 125 105C148 105 165 114 177 132C193 114 212 105 236 105C281 105 310 135 310 180V292H253V204C253 182 243 170 225 170C206 170 196 183 196 205V292H139V204C139 182 129 170 111 170C92 170 82 183 82 205V292Z"
+    />
+    <circle id="accent-dot" cx="891" cy="61" r="36" />
+  </g>
+  <g id="letters" fill="#FBF8F0">
+    <path
+      id="letter-e"
+      fill-rule="evenodd"
+      d="M523 219H383C390 241 404 251 426 251C441 251 453 245 463 233L510 254C492 284 461 300 424 300C363 300 322 260 322 202C322 146 364 105 422 105C482 105 523 144 523 202V219ZM383 183H463C458 164 443 154 423 154C403 154 389 164 383 183Z"
+    />
+    <path
+      id="letter-r"
+      d="M531 292V110H589V132C604 114 623 105 645 105V164C610 164 589 183 589 217V292Z"
+    />
+    <path
+      id="letter-g"
+      fill-rule="evenodd"
+      d="M784 110H844V267C844 330 807 365 745 365C699 365 664 347 648 313L697 294C706 308 722 315 743 315C770 315 784 300 784 273V269C771 282 752 289 730 289C678 289 641 251 641 197C641 143 678 105 730 105C752 105 770 112 784 126V110ZM743 156C719 156 700 174 700 198C700 222 719 240 743 240C767 240 785 222 785 198C785 174 767 156 743 156Z"
+    />
+    <rect id="letter-i" x="861" y="110" width="60" height="182" rx="3" />
+    <path
+      id="letter-t"
+      d="M947 64H1013V110H1058V162H1013V219C1013 240 1021 249 1040 249C1046 249 1052 248 1058 246V292C1047 297 1036 300 1022 300C972 300 947 276 947 228V162H932V110H947Z"
+    />
+  </g>
+  <circle id="dot-1" fill="#FBF8F0" cx="126" cy="216" r="14" />
+  <circle id="dot-2" fill="#FBF8F0" cx="240" cy="216" r="14" />
+</svg>

@@ -18,7 +18,7 @@ export function HoverCard() {
   const top = Math.min(y + 14, window.innerHeight - 230);
   return (
     <div
-      className="pointer-events-none fixed z-50 w-[280px] rounded-xl border border-white/10 bg-[#0b0d14]/95 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl"
+      className="pointer-events-none fixed z-50 w-[280px] rounded-xl border border-white/10 bg-surface/95 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl"
       style={{ left, top }}
     >
       <div className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-white/40">{info.eyebrow}</div>

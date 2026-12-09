@@ -78,6 +78,9 @@ describe("buildReplayAnswer", () => {
     for (const c of results.score.causes) expect(answer).toContain(`${c.rank}. ${c.hostname} · rack ${c.rack}`);
     expect(answer).toMatch(/^Rollback check: /m);
     expect(answer).toContain(`Recommend: roll back ${root.changeId} on ${root.hostname}.`);
+    expect(answer).toMatch(/^What happened: .*no ticket/m);
+    expect(answer).toContain("Where to go: Prague-1 · Floor 1 (Compute hall) · Row B · Rack R7 · U42 · SW-14");
+    expect(answer).toContain("Next steps:");
     expect(answer).toContain("Rejected:");
   });
 
@@ -110,6 +113,7 @@ describe("buildReplayAnswer", () => {
       score: {
         changes: results.score.changes.map((c) => ({ ...c, score: 0 })),
         causes: [{ ...results.score.causes[2], rank: 1 }],
+        rootLocation: null,
       },
     });
     expect(answer.split("\n")[0]).toBe(`${results.incident.alert_count} alerts → 1 cause.`);

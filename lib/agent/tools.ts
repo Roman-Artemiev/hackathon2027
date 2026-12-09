@@ -1,5 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { locate } from "@/lib/location";
 import { scenario } from "@/lib/scenario";
 import { rankCauses, scoreChanges } from "@/lib/score";
 import { getAlerts, getIncident } from "@/lib/sources/betterstack";
@@ -14,6 +15,8 @@ export const toolImpl = {
     void incidentId; // live Better Stack will filter by this
     const alerts = await getAlerts();
     const scored = scoreChanges(scenario, alerts);
+    const causes = rankCauses(scenario, alerts, scored);
+    const root = causes.find((c) => c.verdict === "root_cause");
     return {
       changes: scored.map((s) => ({
         id: s.change.id,
@@ -22,7 +25,9 @@ export const toolImpl = {
         minutesBeforeFirstAlert: s.minutesBeforeFirstAlert,
         alertsUnder: s.alertsUnder,
       })),
-      causes: rankCauses(scenario, alerts, scored),
+      causes,
+      // Where an engineer physically goes to fix it (site · floor · row · rack · unit, model, mgmt IP).
+      rootLocation: root ? (locate(root.hostname)?.text ?? null) : null,
     };
   },
 };
