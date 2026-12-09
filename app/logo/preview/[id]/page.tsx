@@ -1,6 +1,11 @@
 import { notFound } from "next/navigation";
 import { GRINCHES } from "@/components/logos/grinch";
-import { WORDMARK, fontVars } from "@/components/logos/fonts";
+import { fontVars } from "@/components/logos/fonts";
+import { Lockup } from "@/components/logos/lockup";
+
+export function generateStaticParams() {
+  return GRINCHES.map(({ id }) => ({ id }));
+}
 
 // Single-illustration preview, used for screenshots: /logo/preview/a ... /logo/preview/f
 export default async function Preview({ params }: { params: Promise<{ id: string }> }) {
@@ -9,14 +14,8 @@ export default async function Preview({ params }: { params: Promise<{ id: string
   if (!g) notFound();
   const { Art, meta } = g;
   return (
-    <div
-      className={`${fontVars} flex h-full flex-col items-center justify-center gap-6 p-10`}
-      style={{ background: meta.bg }}
-    >
-      <Art uid={`preview-${id}`} className="w-[min(78vw,62vh)]" />
-      <span className="text-[clamp(2rem,6vw,3.5rem)] leading-none" style={{ ...WORDMARK[meta.font], color: meta.ink }}>
-        Grinch Hunter
-      </span>
+    <div className={`${fontVars} flex h-full items-center justify-center p-10`} style={{ background: meta.bg }}>
+      <Lockup Art={Art} uid={`preview-${id}`} size={180} />
     </div>
   );
 }

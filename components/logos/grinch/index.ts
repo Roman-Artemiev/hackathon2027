@@ -6,10 +6,10 @@ import E, { meta as metaE } from "./e";
 import F, { meta as metaF } from "./f";
 
 export const GRINCHES = [
+  { id: "e", Art: E, meta: metaE },
   { id: "a", Art: A, meta: metaA },
   { id: "b", Art: B, meta: metaB },
   { id: "c", Art: C, meta: metaC },
   { id: "d", Art: D, meta: metaD },
-  { id: "e", Art: E, meta: metaE },
   { id: "f", Art: F, meta: metaF },
 ];
