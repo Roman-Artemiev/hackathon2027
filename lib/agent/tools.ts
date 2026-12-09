@@ -1,5 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { locate } from "@/lib/location";
 import { scenario } from "@/lib/scenario";
 import { rankCauses, scoreChanges, WINDOW_MIN } from "@/lib/score";
 import { getAlerts, getIncident, postIncidentNote } from "@/lib/sources/betterstack";
@@ -22,6 +23,8 @@ export const toolImpl = {
   score_changes: async ({ incidentId }: { incidentId: string }) => {
     const alerts = await getAlerts(incidentId); // live Telemetry storm when complete, else the seeded mock
     const scored = scoreChanges(scenario, alerts);
+    const causes = rankCauses(scenario, alerts, scored);
+    const root = causes.find((c) => c.verdict === "root_cause");
     return {
       changes: scored.map((s) => ({
         id: s.change.id,
@@ -31,7 +34,9 @@ export const toolImpl = {
         alertsUnder: s.alertsUnder,
         rejectReason: rejectReason(s),
       })),
-      causes: rankCauses(scenario, alerts, scored),
+      causes,
+      // Where an engineer physically goes to fix it (site · floor · row · rack · unit, model, mgmt IP).
+      rootLocation: root ? (locate(root.hostname)?.text ?? null) : null,
     };
   },
   incident_note: async ({ incidentId, text }: { incidentId: string; text: string }) => postIncidentNote(incidentId, text),

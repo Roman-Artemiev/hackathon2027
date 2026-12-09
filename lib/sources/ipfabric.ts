@@ -336,3 +336,64 @@ export async function pathLookup(src: string, dst: string, opts: { port?: number
     violations: drop ? 1 : 0,
   };
 }
+
+// ---------------------------------------------------------------- snapshots (UI pages)
+
+export type SnapshotSummary = {
+  id: string;
+  num: string;
+  name: string;
+  tsStart: number;
+  locked: boolean;
+  isLast: boolean;
+  totalDevCount: number;
+  deviceAddedCount: number;
+  deviceRemovedCount: number;
+  creator: string | null;
+};
+
+type SnapshotRowRaw = SnapshotInfo & {
+  locked?: boolean;
+  totalDevCount?: number;
+  deviceAddedCount?: number;
+  deviceRemovedCount?: number;
+  creatorUsername?: string | null;
+};
+
+/** All loaded snapshots, newest first. */
+export async function listSnapshots() {
+  const r = await withIpf("listSnapshots", async (t) => ({ rows: (await t.get("snapshots")) as SnapshotRowRaw[] }));
+  const data: SnapshotSummary[] = r.rows
+    .filter((s) => (s.state ? s.state === "loaded" : true))
+    .sort((a, b) => b.tsStart - a.tsStart)
+    .map((s) => ({
+      id: s.id,
+      num: s.name?.match(/^#(\d+)/)?.[1] ?? s.id.slice(0, 8),
+      name: (s.name ?? "").replace(/^#\d+\s*/, "") || "snapshot",
+      tsStart: s.tsStart,
+      locked: !!s.locked,
+      isLast: !!s.isLastSnapshot,
+      totalDevCount: s.totalDevCount ?? 0,
+      deviceAddedCount: s.deviceAddedCount ?? 0,
+      deviceRemovedCount: s.deviceRemovedCount ?? 0,
+      creator: s.creatorUsername ?? null,
+    }));
+  return { source: r.source, data };
+}
+
+/** Devices added / removed between two snapshots (IP Fabric management/changes/devices). */
+export async function deviceChanges(before: string, after: string) {
+  const r = await withIpf("deviceChanges", async (t) => {
+    const res = await table(t, "management/changes/devices", {
+      columns: ["hostname", "status"],
+      bindVariables: { before: snapshotRef(before), after: snapshotRef(after) },
+      pagination: { limit: 200, start: 0 },
+    });
+    return { rows: res.data as { hostname: string; status: string }[] };
+  });
+  return {
+    source: r.source,
+    added: r.rows.filter((x) => x.status === "added").map((x) => x.hostname),
+    removed: r.rows.filter((x) => x.status === "removed").map((x) => x.hostname),
+  };
+}

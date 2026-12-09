@@ -142,8 +142,8 @@ export function Rudolph({ mood = "idle", className }: { mood?: Mood; className?:
         d="M76 120 C 86 88, 102 62, 126 52 C 144 46, 162 50, 174 62 C 160 62, 150 68, 148 80 C 158 94, 164 108, 166 120 Z"
         fill={PAGE}
       />
-      {/* hat band, outlined in tile color so it separates from head and cone */}
-      <rect x="60" y="112" width="120" height="22" rx="11" fill={PAGE} stroke={tile} strokeWidth={5} />
+      {/* zigzag elf cuff, outlined in tile color so it separates from head and cone */}
+      <path d="M62 110 H178 Q182 110 182 114 V121 L170 137 L158 121 L146 137 L134 121 L120 139 L106 121 L94 137 L82 121 L70 137 L58 121 V114 Q58 110 62 110 Z" fill={PAGE} stroke={tile} strokeWidth={5} strokeLinejoin="round" />
       <circle cx="182" cy="64" r="11" fill={bell} stroke={tile} strokeWidth={4} />
       <Eyes mood={mood} f={tile} />
       <g transform="translate(0 -16)">

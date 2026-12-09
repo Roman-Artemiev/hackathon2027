@@ -1,22 +1,18 @@
 "use client";
 
-import { Pause, Play } from "lucide-react";
+import { Pause, Play } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { formatMttr, useMttr } from "@/lib/client/use-mttr";
 import { layoutFor } from "@/lib/site-layouts";
-import { STEPS, stepIndex, useScenario } from "@/lib/store";
+import { STEPS, stepIndex, useScenario, type Floor } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { FloorSwitch } from "./floor-switch";
-import { Panel } from "./panel";
+import { Panel, StatusPill } from "./panel";
 
 const AUTOPLAY_MS = 6000;
 
-/**
- * Title + 3 step tabs. Space plays, 1/2/3 jump, H hunts, R rolls back, Esc resets.
- * Every step goes through the server (/api/incident/*); the phase shown is the server's.
- */
+/** Site title (top-left) + one floating control bar (bottom-centre): steps and floors. */
 export function Hud() {
-  const { phase, advanceTo, resetDemo, site, alertCount } = useScenario();
+  const { phase, advanceTo, resetDemo, site, floor, setFloor, alertCount, grinch } = useScenario();
   const pending = useScenario((s) => s.server.pending);
   const mttr = useMttr();
   const [playing, setPlaying] = useState(false);
@@ -56,97 +52,81 @@ export function Hud() {
     return () => window.removeEventListener("keydown", onKey);
   }, [advanceTo, resetDemo]);
 
-  const stats: [string, string][] =
-    site !== "prague-1"
-      ? layout.stats.map((s) => [s, ""])
-      : phase === "calm"
-        ? [
-            ["10 racks", ""],
-            ["48 devices", "text-sky-300"],
-            ["all green", "text-ok"],
-          ]
-        : phase === "rolledBack"
-          ? [
-              [`${alertCount} alerts`, "text-ok"],
-              [`MTTR ${mttr !== null ? formatMttr(mttr) : "—"}`, "text-ok"],
-              ["resolved", "text-grinch"],
-            ]
-          : [
-              [`${alertCount} alerts`, "text-alert"],
-              ["payments down", "text-orange-400"],
-            ];
+  const incident = site === "prague-1";
+  const pill =
+    !incident || phase === "calm" ? (
+      <StatusPill tone="ok">All systems normal</StatusPill>
+    ) : phase === "rolledBack" ? (
+      <StatusPill tone="ok">Resolved · MTTR {mttr !== null ? formatMttr(mttr) : "—"}</StatusPill>
+    ) : phase === "found" ? (
+      <StatusPill tone="grinch">Root cause: {grinch ?? "found"}</StatusPill>
+    ) : (
+      <StatusPill tone="alert">{alertCount} alerts · payments down</StatusPill>
+    );
+
+  const floors: { f: Floor; label: string; title: string }[] =
+    layout.floors.length > 1 ? [{ f: "all", label: "All", title: "Both floors" }, ...layout.floors.map((t, i) => ({ f: i as Floor, label: `F${i + 1}`, title: t }))] : [];
 
   return (
-    <div className="pointer-events-none absolute left-5 top-5 space-y-3">
-      <div>
-        <h1 className="text-[30px] font-normal leading-none tracking-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
-          {layout.title}
-        </h1>
-        <div className="mt-2 flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-white/55">
-          {stats.map(([t, c], i) => (
-            <span key={t} className="flex items-center gap-2">
-              {i > 0 && <span className="text-white/25">•</span>}
-              <span className={c}>{t}</span>
-            </span>
-          ))}
-        </div>
+    <>
+      <div className="pointer-events-none absolute left-6 top-5">
+        <h1 className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-white drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)]">{layout.title}</h1>
+        <div className="mt-3">{pill}</div>
       </div>
 
-      <div className="flex items-center gap-3">
-        <Panel className="flex items-center gap-1 p-1">
+      <div className="absolute bottom-5 left-[calc((100%-372px)/2)] -translate-x-1/2">
+        <Panel className="flex items-center gap-1 rounded-full p-1.5">
           <button
             onClick={() => setPlaying((p) => !p)}
-            className="grid size-8 place-items-center rounded-lg text-white/70 transition hover:bg-white/[0.06] hover:text-white"
+            className="grid size-9 place-items-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/85"
             aria-label={playing ? "Pause" : "Play"}
           >
-            {playing ? (
-              <Pause className="size-3.5 fill-current" />
-            ) : (
-              <Play className="size-3.5 fill-current" />
-            )}
+            {playing ? <Pause className="size-3.5 fill-current" /> : <Play className="ml-0.5 size-3.5 fill-current" />}
           </button>
-          {STEPS.map((s, i) => (
-            <button
-              key={s.key}
-              onClick={() => void advanceTo(s.phase)}
-              disabled={pending !== null}
-              className={cn(
-                "relative flex h-9 w-[112px] items-center gap-2 rounded-lg px-2.5 text-[13.5px] transition disabled:cursor-wait",
-                i === idx
-                  ? "bg-white/[0.08] text-white"
-                  : "text-white/50 hover:bg-white/[0.04] hover:text-white/80",
-              )}
-            >
-              <span
-                className={cn(
-                  "grid size-[18px] place-items-center rounded border font-mono text-[10px]",
-                  i === idx
-                    ? "border-white bg-white text-black"
-                    : i < idx
-                      ? "border-ok/50 text-ok"
-                      : "border-white/20 text-white/45",
-                )}
-              >
-                {s.key}
-              </span>
-              {s.label}
-              <span className="absolute inset-x-2.5 bottom-0.5 h-[2px] overflow-hidden rounded bg-white/[0.06]">
-                <span
-                  key={`${playing}-${idx}`}
+          <div className="flex items-center pl-1">
+            {STEPS.map((s, i) => (
+              <div key={s.key} className="flex items-center">
+                {i > 0 && <span className={cn("h-px w-4", i <= idx ? "bg-white/50" : "bg-white/12")} />}
+                <button
+                  onClick={() => void advanceTo(s.phase)}
+                  disabled={pending !== null}
                   className={cn(
-                    "block h-full rounded bg-white",
-                    i < idx && "w-full bg-white/40",
-                    i > idx && "w-0",
-                    i === idx &&
-                      (playing ? "animate-[grow_6s_linear_forwards]" : "w-1/3"),
+                    "flex h-9 items-center gap-2 rounded-full px-3 text-[13px] font-medium transition",
+                    i === idx ? "bg-white/[0.1] text-white" : i < idx ? "text-white/70 hover:text-white" : "text-white/40 hover:text-white/75",
                   )}
-                />
-              </span>
-            </button>
-          ))}
+                >
+                  <span
+                    className={cn(
+                      "grid size-[18px] place-items-center rounded-full text-[10px]",
+                      i === idx ? "bg-white text-black" : i < idx ? "bg-ok/20 text-ok" : "bg-white/[0.07] text-white/50",
+                    )}
+                  >
+                    {s.key}
+                  </span>
+                  {s.label}
+                </button>
+              </div>
+            ))}
+          </div>
+          {floors.length > 0 && (
+            <>
+              <span className="mx-1.5 h-5 w-px bg-white/10" />
+              <div className="flex items-center rounded-full bg-white/[0.04] p-0.5">
+                {floors.map((o) => (
+                  <button
+                    key={o.label}
+                    title={o.title}
+                    onClick={() => setFloor(o.f)}
+                    className={cn("h-8 rounded-full px-3 text-[12.5px] font-medium transition", floor === o.f ? "bg-white/[0.12] text-white" : "text-white/45 hover:text-white/80")}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </Panel>
-        <FloorSwitch />
       </div>
-    </div>
+    </>
   );
 }

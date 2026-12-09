@@ -53,6 +53,15 @@ type State = {
   snapshot: number;
   floor: Floor;
   server: ServerState;
+  /** Guided demo: running flag + a prompt the chat should send (nonce makes repeats fire). */
+  demo: { running: boolean; prompt: { text: string; nonce: number } | null; tools: number; answered: boolean };
+  setDemoProgress: (tools: number, answered: boolean) => void;
+  startDemo: () => void;
+  stopDemo: () => void;
+  demoAsk: (text: string) => void;
+  /** Bumped by "Reset view" so the 3D camera flies back to the overview. */
+  viewNonce: number;
+  resetView: () => void;
   setFloor: (f: Floor) => void;
   setPhase: (p: Phase) => void;
   setAlertCount: (n: number) => void;
@@ -176,6 +185,18 @@ export const useScenario = create<State>((set, get) => {
     snapshot: INCIDENT_SNAPSHOT,
     floor: "all",
     server: initialServer,
+    // ---- guided demo + view (front)
+    demo: { running: false, prompt: null, tools: 0, answered: false },
+    setDemoProgress: (tools, answered) => set((s) => (s.demo.tools === tools && s.demo.answered === answered ? s : { demo: { ...s.demo, tools, answered } })),
+    // The demo starts from a clean server incident so every viewer sees the same story.
+    startDemo: () => {
+      set((s) => ({ ...phaseState("calm"), site: "prague-1", floor: "all", snapshot: INCIDENT_SNAPSHOT, view: "overview", demo: { running: true, prompt: s.demo.prompt, tools: 0, answered: false } }));
+      void get().resetDemo();
+    },
+    stopDemo: () => set((s) => ({ demo: { ...s.demo, running: false } })),
+    demoAsk: (text) => set((s) => ({ demo: { ...s.demo, tools: 0, answered: false, prompt: { text, nonce: (s.demo.prompt?.nonce ?? 0) + 1 } } })),
+    viewNonce: 0,
+    resetView: () => set((s) => ({ viewNonce: s.viewNonce + 1, selectedRack: null })),
     setFloor: (floor) => set({ floor, selectedRack: null }),
     setPhase: (phase) => set({ phase }),
     setAlertCount: (alertCount) => set({ alertCount }),
@@ -192,7 +213,7 @@ export const useScenario = create<State>((set, get) => {
       if (v) applyIncident(v);
     },
     goTo: (phase) => set({ ...phaseState(phase), snapshot: INCIDENT_SNAPSHOT, site: "prague-1", floor: phase === "calm" ? "all" : 0 }),
-    reset: () => set({ ...phaseState("calm"), view: "overview", site: "prague-1", snapshot: INCIDENT_SNAPSHOT }),
+    reset: () => set((s) => ({ ...phaseState("calm"), view: "overview", site: "prague-1", snapshot: INCIDENT_SNAPSHOT, viewNonce: s.viewNonce + 1 })),
 
     hydrate: async () => {
       try {

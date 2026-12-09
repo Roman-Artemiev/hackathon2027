@@ -57,7 +57,15 @@ export function buildReplayAnswer(r: ReplayResults): string {
   const addedLine = topDiff?.diff.find((l) => l.op === "+");
 
   const lines: string[] = [];
-  lines.push(`${incident.alert_count} alerts → ${causes.length} ${causes.length === 1 ? "cause" : "causes"}.`, "");
+  lines.push(`${incident.alert_count} alerts → ${causes.length} ${causes.length === 1 ? "cause" : "causes"}.`);
+  if (root && top && topDiff) {
+    const lost = pathNow.status === "blocked" ? ` ${pathNow.src} lost ${pathNow.dst}:${pathNow.port}, so payments stopped.` : "";
+    lines.push(
+      `What happened: at ${hhmm(topDiff.ts)} ${topDiff.author} changed ${top.hostname} (${topDiff.ticket ?? "no ticket"}). ${topDiff.summary}.${lost}`,
+    );
+  }
+  if (score.rootLocation) lines.push(`Where to go: ${score.rootLocation}`);
+  lines.push("");
 
   for (const c of causes) {
     lines.push(`${c.rank}. ${c.hostname} · rack ${c.rack} · ${c.alerts} alerts (${pct(c.share)}) · ${verdictLabel[c.verdict]}`);
@@ -89,8 +97,17 @@ export function buildReplayAnswer(r: ReplayResults): string {
       pathRollback.status === "ok" ? `, ${pathRollback.violations} violations` : ""
     }.`,
   );
-  if (top) lines.push(`Recommend: roll back ${top.id} on ${top.hostname}.`);
-  else lines.push("Recommend: no change in the window explains the storm. Escalate to the owning team.");
+  if (top) {
+    lines.push(`Recommend: roll back ${top.id} on ${top.hostname}.`);
+    const removed = topDiff?.diff.find((l) => l.op === "-");
+    lines.push(
+      "",
+      "Next steps:",
+      `- Roll back ${top.id}${removed ? `: restore line ${removed.line} to "${removed.text.trim()}"` : ""}.`,
+      `- Re-run the path check ${pathNow.src} → ${pathNow.dst}:${pathNow.port}, expect ok.`,
+      `- Watch ${incident.id} in Better Stack drain to 0 alerts, then post the summary.`,
+    );
+  } else lines.push("Recommend: no change in the window explains the storm. Escalate to the owning team.");
   return lines.join("\n");
 }
 

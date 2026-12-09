@@ -49,11 +49,11 @@ export function replayStream(signal?: AbortSignal) {
  * Live Grok run. If Grok fails (network, auth, rate limit) before or during the answer,
  * the stream continues with a replay instead of surfacing an error.
  */
-export function liveStream(messages: UIMessage[], signal?: AbortSignal) {
+export function liveStream(messages: UIMessage[], signal?: AbortSignal, model?: string) {
   return createUIMessageStream({
     execute: async ({ writer }) => {
       writer.write({ type: "start" });
-      const failure = await pipeLive(writer, messages, signal);
+      const failure = await pipeLive(writer, messages, signal, model);
       if (failure !== undefined && !signal?.aborted) {
         console.warn("[chat] Grok failed, falling back to replay:", failure);
         await writeReplay(writer, { delayMs: replayDelayMs(), note: FALLBACK_NOTE, signal });
@@ -68,6 +68,7 @@ async function pipeLive(
   writer: UIMessageStreamWriter,
   messages: UIMessage[],
   signal?: AbortSignal,
+  model = env.xai.model,
 ): Promise<unknown> {
   const openText = new Set<string>();
   let stepOpen = false;
@@ -88,7 +89,7 @@ async function pipeLive(
   try {
     const xai = createXai({ apiKey: env.xai.apiKey });
     const result = streamText({
-      model: xai(env.xai.model),
+      model: xai(model),
       system: buildSystemPrompt(undefined, currentIncidentId()),
       messages: await convertToModelMessages(messages),
       tools,
@@ -142,6 +143,7 @@ async function pipeLive(
   return failure;
 }
 
-export function chatStream(messages: UIMessage[], signal?: AbortSignal) {
-  return chatMode() === "replay" ? replayStream(signal) : liveStream(messages, signal);
+/** forceReplay: the UI's guided demo asks for the scripted run so its 30 s timing is deterministic. */
+export function chatStream(messages: UIMessage[], signal?: AbortSignal, forceReplay = false, model?: string) {
+  return forceReplay || chatMode() === "replay" ? replayStream(signal) : liveStream(messages, signal, model);
 }

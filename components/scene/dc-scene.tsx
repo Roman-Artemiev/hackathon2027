@@ -1,21 +1,24 @@
 "use client";
 
-import { Grid, Html, OrbitControls, QuadraticBezierLine } from "@react-three/drei";
+import { Edges, Grid, Html, Line, OrbitControls, QuadraticBezierLine } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { rngFrom } from "@/lib/ipf/rng";
-import { FLOOR_H, layoutFor, unitInfo, type Cab, type Layout } from "@/lib/site-layouts";
-import { useHover, useScenario, type Floor, type Phase } from "@/lib/store";
+import { GrinchActor } from "./grinch-actor";
+import { SponsorBanner } from "./sponsor-banner";
+import { rackInspect, unitInspect, useInspect } from "@/lib/inspect";
+import { FLOOR_H, layoutFor, network, type Cab, type Layout } from "@/lib/site-layouts";
+import { useScenario, type Floor, type Phase } from "@/lib/store";
 
-// One building per site (data centres and HQ have two floors). Prague-1 carries the incident.
-// Server-driven where /api/topology has data: rack LEDs follow racks[].status (down = red,
-// slow = orange), the Grinch unit follows grinch.hostname/rack, blast arcs follow blastRadius[].to.
-// The other ~20 filler racks, other sites and the campus are decorative. The static maps below are
-// only the fallback until the first topology arrives.
-// Rollback sends a green wave. Outside: a snowy campus with decorated trees.
+// One building per site (data centres and HQ have two floors). Prague-1 carries the incident:
+// R1/R2/R7 go red, SW-14 (rack R7, top unit) turns Grinch green, rollback sends a green wave.
+// Outside: a snowy campus with decorated trees.
 
+// Server-driven where /api/topology has data: rack heat follows racks[].status (down = red,
+// slow = orange), the Grinch follows grinch.hostname/rack, blast arcs follow blastRadius[].to.
+// The static maps are only the fallback until the first topology arrives.
 type Hot = Record<string, "red" | "orange">;
 const HOT_FALLBACK: Hot = { R1: "red", R2: "red", R7: "red", R3: "orange", R5: "orange" };
 const ARC_FALLBACK = ["R1", "R2", "R3"];
@@ -81,30 +84,56 @@ function ledColor(cab: Cab, idx: number, u: number, incidentSite: boolean, phase
   return out.copy(C.dim);
 }
 
-/** Cabinets + per-unit "chunks". Hovering a chunk shows its device card. */
+/** Pick a rack. On a two-floor site seen as "All", also switch to that rack's floor so nothing hides it. */
+function focusRack(layout: Layout, c: Cab | null) {
+  const st = useScenario.getState();
+  if (!c || st.selectedRack === c.id) return st.selectRack(null);
+  if (st.floor === "all" && layout.floors.length > 1) useScenario.setState({ floor: c.floor, selectedRack: c.id });
+  else st.selectRack(c.id);
+}
+
+const STATUS = { ok: new THREE.Color("#2bd98a").multiplyScalar(0.55) };
+
+/** Status of a whole cabinet, as the light bar on its roof shows it. */
+function capColor(cab: Cab, incidentSite: boolean, phase: Phase, t: number, grinch: string | null, hotMap: Hot, at: GrinchAt, out: THREE.Color) {
+  const pulse = 0.65 + 0.35 * Math.sin(t * 5);
+  if (cab.tone === "core") return out.copy(C.blue).multiplyScalar(0.8);
+  if (cab.tone === "warn") return out.copy(C.orange).multiplyScalar(pulse);
+  if (cab.tone === "new") return out.copy(C.green);
+  if (incidentSite && cab.floor === 0) {
+    if (phase === "rolledBack") return out.copy(C.green).multiplyScalar(0.45);
+    if (phase === "found" && grinch && cab.id === at.rack) return out.copy(C.grinch).multiplyScalar(pulse);
+    if ((phase === "storm" || phase === "found") && hotMap[cab.id] === "red") return out.copy(C.red).multiplyScalar(pulse);
+    if ((phase === "storm" || phase === "found") && hotMap[cab.id] === "orange") return out.copy(C.orange).multiplyScalar(0.8);
+    if (phase === "storm" || phase === "found") return out.copy(STATUS.ok).multiplyScalar(0.18);
+  }
+  return out.copy(STATUS.ok).multiplyScalar(0.3);
+}
+
+/** Cabinets: body, front LED strips, a status light bar on the roof. The whole cabinet is the hover target. */
 function Racks({ layout }: { layout: Layout }) {
   const phase = useScenario((s) => s.phase);
   const grinch = useScenario((s) => s.grinch);
   const floor = useScenario((s) => s.floor);
   const selected = useScenario((s) => s.selectedRack);
-  const selectRack = useScenario((s) => s.selectRack);
-  const setHover = useHover((s) => s.set);
+  const setInspect = useInspect((s) => s.setHover);
+  const hoverId = useInspect((s) => s.hoverId);
   const hotMap = useHot();
   const at = useGrinchAt();
-  const topo = useScenario((s) => s.server.topology);
   const incidentSite = layout.id === "prague-1";
   const cabs = useMemo(() => layout.cabs.filter((c) => visible(c, floor)), [layout, floor]);
-  const chunkMap = useMemo(() => cabs.flatMap((c, ci) => Array.from({ length: c.units * 2 }, (_, k) => ({ ci, u: k % c.units }))), [cabs]);
-  const [hovered, setHovered] = useState<{ ci: number; u: number } | null>(null);
+  const chunkMap = useMemo(() => cabs.flatMap((c, ci) => Array.from({ length: c.units }, (_, u) => ({ ci, u }))), [cabs]);
   const chunks = useRef<THREE.InstancedMesh>(null);
   const bodies = useRef<THREE.InstancedMesh>(null);
+  const caps = useRef<THREE.InstancedMesh>(null);
   const col = useMemo(() => new THREE.Color(), []);
 
   useEffect(() => {
     const tmp = new THREE.Object3D();
     const m = chunks.current;
     const b = bodies.current;
-    if (!m || !b) return;
+    const k = caps.current;
+    if (!m || !b || !k) return;
     let i = 0;
     cabs.forEach((c, ci) => {
       const y0 = yBase(c, floor);
@@ -112,67 +141,99 @@ function Racks({ layout }: { layout: Layout }) {
       tmp.scale.set(c.w, c.h, c.d);
       tmp.updateMatrix();
       b.setMatrixAt(ci, tmp.matrix);
-      const gap = (c.h - 0.16) / c.units;
-      for (const side of [1, -1])
-        for (let u = 0; u < c.units; u++) {
-          tmp.position.set(c.x, y0 + 0.1 + gap * (u + 0.5), c.z + side * (c.d / 2 + 0.008));
-          tmp.scale.set(c.w * 0.84, gap * 0.62, 0.02);
-          tmp.updateMatrix();
-          m.setMatrixAt(i++, tmp.matrix);
-        }
+      tmp.position.set(c.x, y0 + c.h + 0.03, c.z);
+      tmp.scale.set(c.w * 0.86, 0.05, c.d * 0.86);
+      tmp.updateMatrix();
+      k.setMatrixAt(ci, tmp.matrix);
+      const gap = (c.h - 0.2) / c.units;
+      for (let u = 0; u < c.units; u++) {
+        tmp.position.set(c.x, y0 + 0.12 + gap * (u + 0.5), c.z + c.d / 2 + 0.008);
+        tmp.scale.set(c.w * 0.74, gap * 0.46, 0.02);
+        tmp.updateMatrix();
+        m.setMatrixAt(i++, tmp.matrix);
+      }
     });
-    m.instanceMatrix.needsUpdate = true;
-    b.instanceMatrix.needsUpdate = true;
-    m.computeBoundingSphere();
-    b.computeBoundingSphere();
+    for (const x of [m, b, k]) {
+      x.instanceMatrix.needsUpdate = true;
+      x.computeBoundingSphere();
+    }
   }, [cabs, floor]);
 
   useEffect(() => {
     const b = bodies.current;
     if (!b) return;
-    cabs.forEach((c, ci) => b.setColorAt(ci, col.set(c.id === selected ? "#3a4160" : c.tone === "core" ? "#26338a" : "#1d2231")));
+    cabs.forEach((c, ci) =>
+      b.setColorAt(ci, col.set(c.id === selected ? "#4a5378" : c.id === hoverId ? "#363e5c" : c.tone === "core" ? "#26338a" : "#1b202d")),
+    );
     if (b.instanceColor) b.instanceColor.needsUpdate = true;
-  }, [cabs, selected, col]);
+  }, [cabs, selected, hoverId, col]);
 
   useFrame(({ clock }) => {
     const m = chunks.current;
-    if (!m) return;
+    const k = caps.current;
+    if (!m || !k) return;
     const t = clock.elapsedTime;
+    const focus = selected ?? hoverId;
+    const hu = useInspect.getState().hoverUnit;
     let i = 0;
-    for (let side = 0; side < 2; side++)
-      cabs.forEach((c, ci) => {
-        for (let u = 0; u < c.units; u++) {
-          if (hovered && hovered.ci === ci && hovered.u === u) m.setColorAt(i++, C.hover);
-          else m.setColorAt(i++, ledColor(c, ci, u, incidentSite, phase, t, grinch, hotMap, at, col));
+    cabs.forEach((c, ci) => {
+      const dim = focus && c.id !== focus ? (hotMap[c.id] ? 0.55 : 0.3) : 1;
+      for (let u = 0; u < c.units; u++) {
+        if (c.id === hoverId && u === hu) {
+          m.setColorAt(i++, C.hover);
+          continue;
         }
-      });
+        ledColor(c, ci, u, incidentSite, phase, t, grinch, hotMap, at, col);
+        m.setColorAt(i++, col.multiplyScalar(dim));
+      }
+      k.setColorAt(ci, capColor(c, incidentSite, phase, t, grinch, hotMap, at, col).multiplyScalar(c.id === focus ? 1.6 : dim));
+    });
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    if (k.instanceColor) k.instanceColor.needsUpdate = true;
   });
 
-  const onMove = (e: ThreeEvent<PointerEvent>) => {
+  const cabAt = (e: ThreeEvent<PointerEvent | MouseEvent>, kind: "body" | "chunk") => {
+    if (e.instanceId === undefined) return null;
+    return cabs[kind === "chunk" ? (chunkMap[e.instanceId]?.ci ?? -1) : e.instanceId] ?? null;
+  };
+  const onMove = (e: ThreeEvent<PointerEvent>, kind: "body" | "chunk") => {
     e.stopPropagation();
-    const hit = e.instanceId !== undefined ? chunkMap[e.instanceId] : null;
-    if (!hit) return;
+    const c = cabAt(e, kind);
+    if (!c) return;
     document.body.style.cursor = "pointer";
-    if (!hovered || hovered.ci !== hit.ci || hovered.u !== hit.u) setHovered(hit);
-    const alerts = topo && topo.phase === phase ? Object.fromEntries(topo.racks.map((r) => [r.rack, r.alertCount])) : undefined;
-    setHover(unitInfo(layout, cabs[hit.ci], hit.u, phase, grinch, alerts), e.nativeEvent.clientX, e.nativeEvent.clientY);
+    // The unit is picked by height on the cabinet, so the whole rack face is an easy target.
+    const gap = (c.h - 0.2) / c.units;
+    const u = c.kind === "device" ? null : THREE.MathUtils.clamp(Math.floor((e.point.y - yBase(c, floor) - 0.12) / gap), 0, c.units - 1);
+    const st = useInspect.getState();
+    if (st.hoverId === c.id && st.hoverUnit === u) return;
+    setInspect(u === null ? rackInspect(layout, c, phase, grinch) : unitInspect(layout, c, u, phase, grinch), c.id, u);
   };
   const onOut = () => {
     document.body.style.cursor = "";
-    setHovered(null);
-    setHover(null);
+    setInspect(null);
   };
-  const onClick = (e: ThreeEvent<MouseEvent>, fromChunk: boolean) => {
+  const onClick = (e: ThreeEvent<MouseEvent>, kind: "body" | "chunk") => {
     e.stopPropagation();
-    const ci = fromChunk ? (e.instanceId !== undefined ? chunkMap[e.instanceId]?.ci : undefined) : e.instanceId;
-    const c = ci !== undefined ? cabs[ci] : null;
-    if (c) selectRack(selected === c.id ? null : c.id);
+    const c = cabAt(e, kind);
+    if (c) {
+      setInspect(null);
+      focusRack(layout, c);
+    }
   };
+
+  const outlined = cabs.filter((c) => c.id === hoverId || c.id === selected);
 
   return (
     <group>
-      <instancedMesh key={`b-${layout.id}-${floor}`} ref={bodies} args={[undefined, undefined, cabs.length]} castShadow onClick={(e) => onClick(e, false)}>
+      <instancedMesh
+        key={`b-${layout.id}-${floor}`}
+        ref={bodies}
+        args={[undefined, undefined, cabs.length]}
+        castShadow
+        onPointerMove={(e) => onMove(e, "body")}
+        onPointerOut={onOut}
+        onClick={(e) => onClick(e, "body")}
+      >
         <boxGeometry />
         <meshStandardMaterial metalness={0.35} roughness={0.6} />
       </instancedMesh>
@@ -180,13 +241,111 @@ function Racks({ layout }: { layout: Layout }) {
         key={`c-${layout.id}-${floor}`}
         ref={chunks}
         args={[undefined, undefined, chunkMap.length]}
-        onPointerMove={onMove}
+        onPointerMove={(e) => onMove(e, "chunk")}
         onPointerOut={onOut}
-        onClick={(e) => onClick(e, true)}
+        onClick={(e) => onClick(e, "chunk")}
       >
         <boxGeometry />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
+      <instancedMesh key={`k-${layout.id}-${floor}`} ref={caps} args={[undefined, undefined, cabs.length]} raycast={() => null}>
+        <boxGeometry />
+        <meshBasicMaterial toneMapped={false} />
+      </instancedMesh>
+      {outlined.map((c) => (
+        <mesh key={`o-${c.id}`} position={[c.x, yBase(c, floor) + c.h / 2, c.z]} raycast={() => null}>
+          <boxGeometry args={[c.w + 0.06, c.h + 0.06, c.d + 0.06]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          <Edges color={c.id === selected ? "#ffffff" : "#9fb4ff"} lineWidth={c.id === selected ? 2 : 1.5} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Cables from IP Fabric links, routed like overhead trays: up, across, down. Light up for the hovered rack and the incident. */
+function Cables({ layout }: { layout: Layout }) {
+  const floor = useScenario((s) => s.floor);
+  const phase = useScenario((s) => s.phase);
+  const grinch = useScenario((s) => s.grinch);
+  const selected = useScenario((s) => s.selectedRack);
+  const hoverId = useInspect((s) => s.hoverId);
+  const focus = selected ?? hoverId;
+  const incidentSite = layout.id === "prague-1";
+  const dashes = useRef(new Map<string, THREE.Object3D>());
+
+  const routes = useMemo(() => {
+    const byHost = new Map<string, Cab>();
+    for (const c of layout.cabs) for (const h of c.hosts) byHost.set(h, c);
+    const out: { key: string; pts: [number, number, number][]; cabs: [string, string]; hosts: [string, string] }[] = [];
+    network().links.forEach((l, i) => {
+      const a = byHost.get(l.a.hostname);
+      const b = byHost.get(l.b.hostname);
+      if (!a || !b || a === b) return;
+      const va = visible(a, floor);
+      const vb = visible(b, floor);
+      if (!va && !vb) return;
+      const [p, q] = va ? [a, b] : [b, a];
+      if (!va || !vb) {
+        if (p.floor !== 0) return; // only draw risers going up from the ground floor
+      }
+      const off = ((i % 7) - 3) * 0.035;
+      const top = (c: Cab) => [c.x + off, yBase(c, floor) + c.h + 0.06, c.z] as [number, number, number];
+      const pa = top(p);
+      let pts: [number, number, number][];
+      if (va && vb && p.floor === q.floor) {
+        const tray = Math.max(p.h, q.h) + yBase(p, floor) + 0.5 + Math.abs(off);
+        const pb = top(q);
+        pts = [pa, [pa[0], tray, pa[2]], [pb[0], tray, pa[2]], [pb[0], tray, pb[2]], pb];
+      } else {
+        const lower = p.floor === 0 ? p : q;
+        const upper = lower === p ? q : p;
+        const from = top(lower);
+        const riser = va && vb ? FLOOR_H - 0.3 + off : 3.2 + off;
+        const end: [number, number, number] = va && vb ? [upper.x + off, FLOOR_H, upper.z] : [upper.x + off, riser, upper.z];
+        pts = [from, [from[0], riser, from[2]], [end[0], riser, from[2]], [end[0], riser, end[2]], end];
+      }
+      out.push({ key: `${l.a.hostname}-${l.ai}`, pts, cabs: [a.id, b.id], hosts: [l.a.hostname, l.b.hostname] });
+    });
+    return out;
+  }, [layout, floor]);
+
+  useFrame((_, dt) => {
+    for (const l of dashes.current.values()) {
+      const mat = (l as unknown as { material?: { dashOffset: number } }).material;
+      if (mat) mat.dashOffset -= dt * 1.2;
+    }
+  });
+
+  const hotHosts = new Set(["SW-01", "SW-02", "SW-03", "SW-04", "SW-13", "SW-14"]);
+  return (
+    <group>
+      {routes.map((r) => {
+        const touchesFocus = !!focus && r.cabs.includes(focus);
+        const isGrinch = incidentSite && grinch && phase === "found" && r.hosts.includes("SW-14");
+        const isHot = incidentSite && (phase === "storm" || phase === "found") && r.hosts.some((h) => hotHosts.has(h));
+        const fixed = incidentSite && phase === "rolledBack" && r.hosts.includes("SW-14");
+        const color = isGrinch ? "#a3e635" : fixed ? "#2bd98a" : touchesFocus ? "#c3d0ff" : isHot ? "#ff3b5c" : "#7f93c9";
+        const lit = isGrinch || fixed || touchesFocus || isHot;
+        return (
+          <Line
+            key={r.key}
+            ref={(el) => {
+              if (lit && el) dashes.current.set(r.key, el as unknown as THREE.Object3D);
+              else dashes.current.delete(r.key);
+            }}
+            points={r.pts}
+            color={color}
+            lineWidth={isGrinch ? 3 : touchesFocus ? 2.4 : lit ? 1.8 : 1.3}
+            transparent
+            opacity={lit ? 1 : focus ? 0.15 : 0.55}
+            dashed={lit}
+            dashSize={0.35}
+            gapSize={0.15}
+            raycast={() => null}
+          />
+        );
+      })}
     </group>
   );
 }
@@ -543,7 +702,7 @@ function GrinchLabel({ layout }: { layout: Layout }) {
   const what = g ? g.summary.split(/ (?:flipped|changed|from|for) /)[0].slice(0, 28) : "ACL line 40";
   const when = g ? g.at.slice(11, 16) : "02:58";
   return (
-    <Html position={[cab.x, cab.h + 0.5, cab.z]} center distanceFactor={13} zIndexRange={[20, 0]}>
+    <Html position={[cab.x, cab.h + 2.75, cab.z]} center distanceFactor={13} zIndexRange={[20, 0]}>
       <div className="pointer-events-none w-max -translate-y-6 rounded-md border border-grinch/60 bg-black/80 px-2.5 py-1.5 shadow-[0_0_24px_rgba(163,230,53,0.3)]">
         <div className="font-mono text-[9px] uppercase tracking-widest text-grinch/80">Grinch · rack {at.rack} · F1</div>
         <div className="text-[13px] font-medium text-grinch">
@@ -555,54 +714,174 @@ function GrinchLabel({ layout }: { layout: Layout }) {
 }
 
 type Anim = { t0: number | null; done: boolean; from: THREE.Vector3; to: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3; ms: number };
+type Controls = {
+  target: THREE.Vector3;
+  update: () => void;
+  minDistance: number;
+  maxDistance: number;
+  minAzimuthAngle: number;
+  maxAzimuthAngle: number;
+  addEventListener: (t: "start", fn: () => void) => void;
+  removeEventListener: (t: "start", fn: () => void) => void;
+};
 
-/** Fly to each site/floor framing; move towards the Grinch when found. */
+/** The one camera angle everything is framed from: front-right, 3/4 from above. */
+const VIEW_DIR = new THREE.Vector3(0.38, 0.62, 0.92).normalize();
+const AZIMUTH = Math.atan2(VIEW_DIR.x, VIEW_DIR.z);
+const SWING = 0.6; // ~35 degrees either way
+/** Close-up framing (camera offset from a point just left of the rack), same angle as the original Grinch close-up. */
+const FOCUS_OFFSET = new THREE.Vector3(6.5, 9.5, 13);
+/** Idle sway: a few degrees back and forth, very slowly, only while nobody touches the map. */
+const SWAY = 0.045;
+
+function overview(layout: Layout, floor: Floor) {
+  const { cx, cz, w, d } = layout.hall;
+  const two = layout.floors.length > 1 && floor === "all";
+  const r = Math.max(w, d * 1.3) * (two ? 1.35 : 1.15);
+  const target = new THREE.Vector3(cx + r * 0.12, two ? FLOOR_H * 0.45 : 0, cz);
+  const dist = r * 1.22;
+  return { target, dist, pos: target.clone().addScaledVector(VIEW_DIR, dist) };
+}
+
+/** Fixed-angle camera: overview of the site/floor, or close-up of the selected rack. */
 function CameraRig({ layout }: { layout: Layout }) {
-  const { camera } = useThree();
-  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
-  const grinch = useScenario((s) => s.grinch);
+  // Three objects are read from the store at call time (not as hook values) so mutating them is allowed.
+  const get = useThree((s) => s.get);
+  const ready = useThree((s) => !!s.controls);
   const floor = useScenario((s) => s.floor);
-  const grinchRack = useGrinchAt().rack;
+  const selected = useScenario((s) => s.selectedRack);
+  const nonce = useScenario((s) => s.viewNonce);
   const anim = useRef<Anim | null>(null);
+  const touched = useRef(0);
+  const sway = useRef(0);
+  const home = useMemo(() => overview(layout, floor), [layout, floor]);
+
+  // Limits: swing a little around the fixed angle, zoom within the site's size.
+  useEffect(() => {
+    const controls = get().controls as unknown as Controls | null;
+    if (!controls) return;
+    controls.minAzimuthAngle = AZIMUTH - SWING;
+    controls.maxAzimuthAngle = AZIMUTH + SWING;
+    controls.minDistance = Math.max(4, home.dist * 0.2);
+    controls.maxDistance = home.dist * 1.9;
+    const stop = () => {
+      if (anim.current) anim.current.done = true; // user grabbed the camera
+      touched.current = performance.now();
+    };
+    controls.addEventListener("start", stop);
+    return () => controls.removeEventListener("start", stop);
+  }, [get, ready, home]);
 
   useEffect(() => {
-    const { cx, cz, w, d } = layout.hall;
-    const two = layout.floors.length > 1 && floor === "all";
-    const r = Math.max(w, d * 1.3) * (two ? 1.35 : 1.15);
-    const ty = two ? FLOOR_H * 0.45 : 0;
-    let to = new THREE.Vector3(cx + r * 0.5, ty + r * 0.62, cz + r * 0.92);
-    let toT = new THREE.Vector3(cx + r * 0.12, ty, cz);
-    if (grinch && layout.id === "prague-1" && floor !== 1) {
-      const gc = layout.cabs.find((c) => c.id === grinchRack) ?? layout.cabs.find((c) => c.id === "R7")!;
-      toT = new THREE.Vector3(gc.x - 1.5, 1.5, gc.z);
-      to = new THREE.Vector3(gc.x + 5, 11, gc.z + 13);
+    const { camera } = get();
+    const controls = get().controls as unknown as Controls | null;
+    const cab = selected ? layout.cabs.find((c) => c.id === selected && visible(c, floor)) : null;
+    let to = home.pos;
+    let toT = home.target;
+    if (cab) {
+      toT = new THREE.Vector3(cab.x - 1.5, yBase(cab, floor) + 1.5, cab.z);
+      to = toT.clone().add(FOCUS_OFFSET);
     }
     const first = anim.current === null;
     anim.current = {
       t0: null,
       done: false,
-      from: first ? new THREE.Vector3(cx, r * 2.2, cz + 4) : camera.position.clone(),
+      from: first ? new THREE.Vector3(home.target.x, home.dist * 1.8, home.target.z + 4) : camera.position.clone(),
       to,
       fromT: controls?.target.clone() ?? toT.clone(),
       toT,
-      ms: first ? 2600 : 1300,
+      ms: first ? 2600 : 1100,
     };
-  }, [layout, grinch, grinchRack, floor, camera, controls]);
+  }, [layout, floor, selected, nonce, home, get, ready]);
 
-  useFrame(() => {
+  useFrame((state) => {
+    const camera = state.camera;
+    const controls = state.controls as unknown as Controls | null;
     const a = anim.current;
-    if (!a || a.done) return;
-    a.t0 ??= performance.now();
-    const k = Math.min(1, (performance.now() - a.t0) / a.ms);
-    const e = 1 - Math.pow(1 - k, 3);
-    camera.position.lerpVectors(a.from, a.to, e);
-    if (controls) {
-      controls.target.lerpVectors(a.fromT, a.toT, e);
+    if (a && !a.done) {
+      a.t0 ??= performance.now();
+      const k = Math.min(1, (performance.now() - a.t0) / a.ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      camera.position.lerpVectors(a.from, a.to, e);
+      if (controls) {
+        controls.target.lerpVectors(a.fromT, a.toT, e);
+        controls.update();
+      } else camera.lookAt(a.toT);
+      if (k >= 1) a.done = true;
+      return;
+    }
+    if (!controls) return;
+    // Gentle idle sway around the target (paused for 5 s after any drag or zoom).
+    const ang = SWAY * Math.sin(state.clock.elapsedTime * 0.15);
+    const delta = ang - sway.current;
+    sway.current = ang;
+    if (performance.now() - touched.current > 5000) {
+      const off = camera.position.clone().sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), delta);
+      camera.position.copy(controls.target).add(off);
       controls.update();
-    } else camera.lookAt(a.toT);
-    if (k >= 1) a.done = true;
+    }
+    // Keep panning inside the building so the site never drifts off screen.
+    const { cx, cz, w, d } = layout.hall;
+    const t = controls.target;
+    const before = t.clone();
+    t.x = THREE.MathUtils.clamp(t.x, cx - w / 2, cx + w / 2);
+    t.z = THREE.MathUtils.clamp(t.z, cz - d / 2, cz + d / 2);
+    t.y = THREE.MathUtils.clamp(t.y, 0, FLOOR_H * 1.2);
+    if (!t.equals(before)) camera.position.add(t.clone().sub(before));
   });
   return null;
+}
+
+/** Name tags over racks so you can find things. Coloured by status, click to fly there. */
+function RackLabels({ layout }: { layout: Layout }) {
+  const phase = useScenario((s) => s.phase);
+  const grinch = useScenario((s) => s.grinch);
+  const floor = useScenario((s) => s.floor);
+  const selected = useScenario((s) => s.selectedRack);
+  const incidentSite = layout.id === "prague-1";
+  const hotMap = useHot();
+  const at = useGrinchAt();
+  const cabs = layout.cabs.filter((c) => visible(c, floor));
+  const many = cabs.length > 24;
+  const tone = (c: Cab) => {
+    if (incidentSite && grinch && phase === "found" && c.id === at.rack) return "grinch";
+    if (incidentSite && (phase === "storm" || phase === "found") && c.floor === 0 && hotMap[c.id]) return hotMap[c.id];
+    if (incidentSite && phase === "rolledBack" && c.floor === 0 && hotMap[c.id]) return "ok";
+    if (c.tone === "warn") return "orange";
+    if (c.tone === "core") return "core";
+    return null;
+  };
+  return (
+    <>
+      {cabs.map((c) => {
+        const t = tone(c);
+        const sel = c.id === selected;
+        if (many && !t && !sel) return null;
+        if (t === "grinch") return null; // the Grinch callout already names this rack
+        return (
+          <Html key={`${layout.id}-${c.id}`} position={[c.x, yBase(c, floor) + c.h + 0.3, c.z]} center distanceFactor={12} zIndexRange={[10, 0]}>
+            <button
+              onClick={() => focusRack(layout, c)}
+              className={[
+                "w-max rounded border px-1.5 py-px font-mono text-[10px] leading-4 tracking-wide backdrop-blur transition",
+                sel ? "border-white bg-white text-black" : "bg-black/65 hover:bg-black/90",
+                !sel && t === "red" && "border-[#ff3b5c]/70 text-[#ff8fa3]",
+                !sel && t === "orange" && "border-[#ff8a3d]/60 text-[#ffb27d]",
+                !sel && t === "ok" && "border-[#2bd98a]/60 text-[#7ff0bd]",
+                !sel && t === "core" && "border-[#6f86ff]/60 text-[#aab8ff]",
+                !sel && !t && "border-white/15 text-white/60",
+                selected && !sel && "opacity-40",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              {c.id.length <= 4 ? c.id : c.label}
+            </button>
+          </Html>
+        );
+      })}
+    </>
+  );
 }
 
 export default function DcScene() {
@@ -619,11 +898,23 @@ export default function DcScene() {
       <Christmas layout={layout} />
       <Building layout={layout} />
       <Racks layout={layout} />
+      <Cables layout={layout} />
       <BlastArcs layout={layout} />
       <GrinchLabel layout={layout} />
+      <GrinchActor layout={layout} />
+      <SponsorBanner layout={layout} />
       <Snow />
+      <RackLabels layout={layout} />
       <CameraRig layout={layout} />
-      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.3} minDistance={5} maxDistance={80} />
+      <OrbitControls
+        makeDefault
+        enableDamping
+        dampingFactor={0.12}
+        enableRotate={false}
+        screenSpacePanning={false}
+        mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
+        touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }}
+      />
       <EffectComposer>
         <Bloom intensity={1} luminanceThreshold={0.55} luminanceSmoothing={0.2} mipmapBlur />
         <Vignette offset={0.25} darkness={0.7} />

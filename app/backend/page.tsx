@@ -1,5 +1,10 @@
 import { BackendConsole } from "@/components/backend-console";
+import { AppShell } from "@/components/shell/app-shell";
 
 export default function BackendPage() {
-  return <BackendConsole />;
+  return (
+    <AppShell>
+      <BackendConsole />
+    </AppShell>
+  );
 }

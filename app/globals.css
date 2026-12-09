@@ -9,6 +9,9 @@
   --color-ok: var(--ok);
   --color-slow: var(--slow);
   --color-grinch: var(--grinch);
+  --color-gold: var(--gold);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
@@ -88,42 +91,46 @@
 }
 
 .dark {
-  /* Grinch Hunter palette (Better Stack-like). Grinch green is ONLY for the guilty change. */
-  --background: #0b0c14;
-  --foreground: #e6e8f2;
-  --card: #12141f;
-  --card-foreground: #e6e8f2;
-  --popover: #12141f;
-  --popover-foreground: #e6e8f2;
-  --primary: #7c87f7;
-  --primary-foreground: #0b0c14;
-  --secondary: #1a1d2b;
-  --secondary-foreground: #e6e8f2;
-  --muted: #1a1d2b;
-  --muted-foreground: #8a8fa8;
-  --accent: #1a1d2b;
-  --accent-foreground: #e6e8f2;
-  --destructive: #ff3b5c;
-  --border: rgb(255 255 255 / 8%);
-  --input: rgb(255 255 255 / 12%);
-  --ring: #7c87f7;
-  --chart-1: #7c87f7;
-  --chart-2: #2bd98a;
-  --chart-3: #ff3b5c;
-  --chart-4: #f5a524;
+  /* Neutral charcoal + Christmas accents: evergreen (brand), cranberry (alert), gold (highlight).
+     Grinch lime is reserved for the guilty change. */
+  --background: #0a0a0b;
+  --foreground: #ededee;
+  --card: #141416;
+  --card-foreground: #ededee;
+  --popover: #141416;
+  --popover-foreground: #ededee;
+  --primary: #3ecf7e;
+  --primary-foreground: #04140b;
+  --secondary: #1b1b1e;
+  --secondary-foreground: #ededee;
+  --muted: #1b1b1e;
+  --muted-foreground: #8b8b93;
+  --accent: #1b1b1e;
+  --accent-foreground: #ededee;
+  --destructive: #f2555a;
+  --border: rgb(255 255 255 / 7%);
+  --input: rgb(255 255 255 / 10%);
+  --ring: #3ecf7e;
+  --chart-1: #3ecf7e;
+  --chart-2: #f2c14e;
+  --chart-3: #f2555a;
+  --chart-4: #8b8b93;
   --chart-5: #a3e635;
-  --sidebar: #0f111a;
-  --sidebar-foreground: #e6e8f2;
-  --sidebar-primary: #7c87f7;
-  --sidebar-primary-foreground: #0b0c14;
-  --sidebar-accent: #1a1d2b;
-  --sidebar-accent-foreground: #e6e8f2;
-  --sidebar-border: rgb(255 255 255 / 8%);
-  --sidebar-ring: #7c87f7;
-  --alert: #ff3b5c;
-  --ok: #2bd98a;
-  --slow: #f5a524;
+  --sidebar: #0e0e10;
+  --sidebar-foreground: #ededee;
+  --sidebar-primary: #3ecf7e;
+  --sidebar-primary-foreground: #04140b;
+  --sidebar-accent: #1b1b1e;
+  --sidebar-accent-foreground: #ededee;
+  --sidebar-border: rgb(255 255 255 / 7%);
+  --sidebar-ring: #3ecf7e;
+  --alert: #f2555a;
+  --ok: #3ecf7e;
+  --slow: #f2b84b;
+  --gold: #f2c14e;
   --grinch: #a3e635;
+  --surface: #111113;
+  --surface-2: #18181b;
 }
 
 @layer base {
@@ -140,4 +147,54 @@
 @keyframes grow {
   from { width: 0; }
   to { width: 100%; }
+}
+
+/* No visible scrollbars anywhere: panels still scroll by wheel/trackpad/touch. */
+@layer base {
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes demo-ping {
+  from { transform: scale(0.4); opacity: 1; }
+  to { transform: scale(1.8); opacity: 0; }
+}
+
+@keyframes demo-rise {
+  from { transform: translateY(10px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes demo-snow {
+  from { transform: translateY(-20px) translateX(0); opacity: 0; }
+  10% { opacity: 1; }
+  to { transform: translateY(105vh) translateX(30px); opacity: 0.2; }
+}
+
+@keyframes demo-pop {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes demo-slide {
+  from { transform: translateX(-12px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes demo-drop {
+  0% { transform: translateY(-40px) scale(0.92); opacity: 0; }
+  12% { transform: translateY(0) scale(1); opacity: 1; }
+  78% { opacity: 1; }
+  100% { transform: translateY(26px); opacity: 0; }
+}
+
+/* Pitch deck (/presentation): slides rise in on arrival. */
+@keyframes deck-rise {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes deck-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
