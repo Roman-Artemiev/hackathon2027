@@ -136,3 +136,25 @@ export async function listRecentIncidents(limit = 10): Promise<IncidentSummary[]
     .sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""))
     .slice(0, limit);
 }
+
+export type NoteResult = { ok: boolean; source: "live" | "mock"; incidentId: string; error?: string };
+
+/** Better Stack incident ids are numeric; scenario ids like "INC-1207" never go live. */
+export const isLiveIncidentId = (id: string) => /^\d+$/.test(id.trim());
+
+/**
+ * Write Rudolph's conclusion into the incident timeline.
+ * Live (Better Stack token + numeric id): POST an incident comment. Scenario ids: mock no-op (ok).
+ * Live error: console.warn and { ok: false, source: "mock", error }.
+ */
+export async function postIncidentNote(incidentId: string, text: string): Promise<NoteResult> {
+  if (!live.betterstack || !isLiveIncidentId(incidentId)) return { ok: true, source: "mock", incidentId };
+  try {
+    await client().createIncidentComment(incidentId.trim(), text);
+    return { ok: true, source: "live", incidentId };
+  } catch (e) {
+    const error = (e as Error).message;
+    console.warn(`[betterstack] live postIncidentNote(${incidentId}) failed:`, error);
+    return { ok: false, source: "mock", incidentId, error };
+  }
+}

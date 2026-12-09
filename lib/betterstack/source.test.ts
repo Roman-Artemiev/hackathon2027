@@ -12,7 +12,7 @@ vi.mock("@/lib/env", () => ({
 
 import { generateAlertStorm } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
-import { getAlerts, getIncident, listRecentIncidents } from "@/lib/sources/betterstack";
+import { getAlerts, getIncident, listRecentIncidents, postIncidentNote } from "@/lib/sources/betterstack";
 
 import { clearIncidents, saveIncident } from "./store";
 
@@ -81,5 +81,43 @@ describe("lib/sources/betterstack", () => {
     envState.live = true;
     vi.stubGlobal("fetch", vi.fn(async () => json({ data: [realIncident], pagination: null })));
     expect(await listRecentIncidents()).toEqual([expect.objectContaining({ id: "999", source: "live" })]);
+  });
+
+  describe("postIncidentNote", () => {
+    it("mock mode: no fetch, ok mock", async () => {
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      expect(await postIncidentNote("123", "note")).toEqual({ ok: true, source: "mock", incidentId: "123" });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("live mode with scenario id INC-1207 stays mock", async () => {
+      envState.live = true;
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      expect(await postIncidentNote("INC-1207", "note")).toEqual({ ok: true, source: "mock", incidentId: "INC-1207" });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("live mode with numeric id posts a comment", async () => {
+      envState.live = true;
+      const fetch = vi.fn(async () => json({ data: { id: "5", type: "incident_comment", attributes: { content: "note" } } }, 201));
+      vi.stubGlobal("fetch", fetch);
+      expect(await postIncidentNote("1065259743", "note")).toEqual({ ok: true, source: "live", incidentId: "1065259743" });
+      const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+      expect(String(url)).toMatch(/\/incidents\/1065259743\/comments$/);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ content: "note" });
+    });
+
+    it("live error warns and returns ok:false mock", async () => {
+      envState.live = true;
+      vi.stubGlobal("fetch", vi.fn(async () => json({ errors: "nope" }, 404)));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const r = await postIncidentNote("42", "note");
+      expect(r).toMatchObject({ ok: false, source: "mock", incidentId: "42" });
+      expect(r.error).toMatch(/404/);
+      expect(warn).toHaveBeenCalled();
+    });
   });
 });

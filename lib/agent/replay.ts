@@ -3,7 +3,6 @@ import type { Alert } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
 import { getAlerts } from "@/lib/sources/betterstack";
 import { alertFootprint } from "@/lib/topology";
-import { WINDOW_MIN } from "@/lib/score";
 import {
   toolImpl,
   type CompareResult,
@@ -79,15 +78,7 @@ export function buildReplayAnswer(r: ReplayResults): string {
   if (rejected.length) {
     lines.push("", "Rejected:");
     for (const c of rejected) {
-      const why =
-        c.minutesBeforeFirstAlert < 0
-          ? `made ${Math.abs(c.minutesBeforeFirstAlert)} min after the first alert`
-          : c.minutesBeforeFirstAlert > WINDOW_MIN
-            ? `${c.minutesBeforeFirstAlert} min before the first alert, outside the ${WINDOW_MIN} min window`
-            : c.alertsUnder === 0
-              ? "no alerts on any path through it"
-              : `only ${c.alertsUnder} alerts under it`;
-      lines.push(`- ${c.id} on ${c.hostname} (score ${c.score}): ${why}.`);
+      lines.push(`- ${c.id} on ${c.hostname} (score ${c.score}): ${c.rejectReason}.`);
     }
   }
 

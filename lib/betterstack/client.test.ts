@@ -64,4 +64,30 @@ describe("Better Stack client", () => {
       }).c.getIncident("1"),
     ).rejects.toBeInstanceOf(BetterStackError);
   });
+
+  it("creates an incident comment with a JSON POST to {incidents}/{id}/comments", async () => {
+    const { c, fetch } = setup(
+      json({ data: { id: "42", type: "incident_comment", attributes: { id: 42, content: "hi", created_at: "x" } } }, 201),
+    );
+    const comment = await c.createIncidentComment("123", "hi **there**");
+    expect(comment.id).toBe("42");
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(String(url)).toBe("https://bs.test/api/v3/incidents/123/comments");
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init.body as string)).toEqual({ content: "hi **there**" });
+  });
+
+  it("lists incident comments (numeric v3 ids and string v8 ids)", async () => {
+    const { c, fetch } = setup(
+      json({ data: [{ id: "1", type: "incident_comment", attributes: { id: 1, content: "a" } }], pagination }),
+    );
+    const res = await c.listIncidentComments("9");
+    expect(res.data[0].attributes.content).toBe("a");
+    expect((fetch.mock.calls[0] as unknown as [URL, RequestInit])[1].method).toBe("GET");
+  });
+
+  it("comment create surfaces HTTP errors", async () => {
+    await expect(setup(json({ errors: "read only" }, 403)).c.createIncidentComment("1", "x")).rejects.toMatchObject({ status: 403 });
+  });
 });

@@ -18,8 +18,15 @@ describe("agent prompt and tools", () => {
     expect(p).toContain(scenario.incident.id);
   });
 
-  it("exposes the 4 tools the UI labels", () => {
-    expect(Object.keys(tools).sort()).toEqual(["bstack_incident", "ipf_compare", "ipf_path", "score_changes"]);
+  it("exposes the 4 analysis tools plus incident_note", () => {
+    expect(Object.keys(tools).sort()).toEqual(["bstack_incident", "incident_note", "ipf_compare", "ipf_path", "score_changes"]);
+  });
+
+  it("prompt forbids filler, mirrors the replay shape and gates incident_note", () => {
+    const p = buildSystemPrompt();
+    expect(p).toMatch(/No preamble/);
+    for (const s of ["alerts → <N> causes.", "Rejected:", "Rollback check:", "Recommend: roll back"]) expect(p).toContain(s);
+    expect(p).toMatch(/incident_note[^]*ONLY when the user explicitly asks/);
   });
 });
 

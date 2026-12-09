@@ -17,6 +17,22 @@ import { tools } from "./tools";
 
 const FALLBACK_NOTE = "(Grok is unreachable right now, switched to replay. Same tools, same data, answer built by code.)";
 
+/** Team rule: if Grok is silent this long at the start of a run, abort it and replay. GROK_FIRST_CHUNK_MS, default 6000. */
+export function firstChunkMs(): number {
+  const n = Number(process.env.GROK_FIRST_CHUNK_MS);
+  return Number.isFinite(n) && n > 0 ? n : 6000;
+}
+
+export class GrokSilentError extends Error {
+  constructor(ms: number) {
+    super(`Grok sent nothing within ${ms} ms`);
+    this.name = "GrokSilentError";
+  }
+}
+
+// Chunks the SDK emits on its own before the provider answers; they don't prove Grok is alive.
+const HOUSEKEEPING = new Set(["start", "start-step"]);
+
 /** Scripted run: real tool calls, deterministic answer. */
 export function replayStream(signal?: AbortSignal) {
   return createUIMessageStream({
@@ -56,6 +72,18 @@ async function pipeLive(
   let stepOpen = false;
   let failure: unknown;
   let lastError: unknown;
+  // Watchdog: abort the live call if no real chunk arrives within firstChunkMs().
+  const watchdog = new AbortController();
+  const waitMs = firstChunkMs();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<"silent">((resolve) => {
+    timer = setTimeout(() => resolve("silent"), waitMs);
+  });
+  let armed = true;
+  const disarm = () => {
+    armed = false;
+    clearTimeout(timer);
+  };
   try {
     const xai = createXai({ apiKey: env.xai.apiKey });
     const result = streamText({
@@ -64,7 +92,8 @@ async function pipeLive(
       messages: await convertToModelMessages(messages),
       tools,
       stopWhen: isStepCount(8),
-      abortSignal: signal,
+      maxRetries: 1,
+      abortSignal: signal ? AbortSignal.any([signal, watchdog.signal]) : watchdog.signal,
     });
     const reader = toUIMessageStream({
       stream: result.stream,
@@ -77,9 +106,17 @@ async function pipeLive(
     }).getReader();
 
     for (;;) {
-      const { done, value } = await reader.read();
+      const next = await (armed ? Promise.race([reader.read(), silent]) : reader.read());
+      if (next === "silent") {
+        failure = new GrokSilentError(waitMs);
+        watchdog.abort(failure);
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      const { done, value } = next;
       if (done) break;
       const chunk = value as UIMessageChunk;
+      if (armed && !HOUSEKEEPING.has(chunk.type)) disarm();
       if (chunk.type === "error") {
         failure = lastError ?? new Error(chunk.errorText);
         await reader.cancel().catch(() => {});
@@ -93,6 +130,8 @@ async function pipeLive(
     }
   } catch (e) {
     failure ??= e ?? new Error("unknown Grok error");
+  } finally {
+    disarm();
   }
   if (failure !== undefined) {
     // Close whatever Grok left half-open so the client state stays consistent.
