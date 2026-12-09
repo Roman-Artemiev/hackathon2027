@@ -24,4 +24,4 @@ npm run demo                 # build + start (use this for the pitch)
 
 ## Next
 
-Better Stack live · 3D map (three/r3f/drei) · rollback button + diff view · Telegram (grammY) · Grok answer cache / offline mode.
+Better Stack live · 3D map (three/r3f/drei) · rollback button + diff view · Grok answer cache / offline mode.
