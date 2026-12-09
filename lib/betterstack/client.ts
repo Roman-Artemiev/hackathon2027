@@ -63,7 +63,23 @@ export const PaginationSchema = z.looseObject({
 const listOf = <T extends z.ZodType>(item: T) =>
   z.looseObject({ data: z.array(item), pagination: PaginationSchema.nullish() });
 
+// Incident comment (timeline note). Verified 2026-12 against the live account:
+//   GET/POST {base}{incidentsPath}/{incident_id}/comments   body: { content } (Markdown, <= 100k chars)
+// Works on /api/v2, /api/v3 (uptime.betterstack.com) and /api/v8 (incidents.betterstack.com). 201 on create.
+// id is a number in v2/v3 attributes and a string in v8, hence coerce.
+export const IncidentCommentSchema = z.looseObject({
+  id: z.coerce.string(),
+  type: z.string().default("incident_comment"),
+  attributes: z.looseObject({
+    content: nullableStr,
+    user_email: nullableStr,
+    created_at: nullableStr,
+    updated_at: nullableStr,
+  }),
+});
+
 export type BsIncident = z.infer<typeof IncidentSchema>;
+export type BsIncidentComment = z.infer<typeof IncidentCommentSchema>;
 export type BsMonitor = z.infer<typeof MonitorSchema>;
 export type BsPagination = z.infer<typeof PaginationSchema>;
 
@@ -102,13 +118,22 @@ export function createBetterStackClient(opts: ClientOptions) {
   const doFetch = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
 
-  async function get<T extends z.ZodType>(path: string, schema: T, query?: Record<string, unknown>): Promise<z.infer<T>> {
+  async function request<T extends z.ZodType>(
+    method: "GET" | "POST",
+    path: string,
+    schema: T,
+    { query, body }: { query?: Record<string, unknown>; body?: unknown } = {},
+  ): Promise<z.infer<T>> {
     const url = new URL(base + path);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
+    const headers: Record<string, string> = { Authorization: `Bearer ${opts.token}`, Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
     try {
       res = await doFetch(url, {
-        headers: { Authorization: `Bearer ${opts.token}`, Accept: "application/json" },
+        method,
+        headers,
+        ...(body !== undefined && { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });
@@ -121,12 +146,20 @@ export function createBetterStackClient(opts: ClientOptions) {
     return parsed.data;
   }
 
+  const get = <T extends z.ZodType>(path: string, schema: T, query?: Record<string, unknown>) =>
+    request("GET", path, schema, { query });
+  const commentsPath = (id: string) => `${incidentsPath}/${encodeURIComponent(id)}/comments`;
+
   return {
     listIncidents: (params: ListIncidentsParams = {}) => get(incidentsPath, listOf(IncidentSchema), params),
     getIncident: async (id: string) =>
       (await get(`${incidentsPath}/${encodeURIComponent(id)}`, z.looseObject({ data: IncidentSchema }))).data,
     listMonitors: (params: { page?: number; per_page?: number } = {}) =>
       get(monitorsPath, listOf(MonitorSchema), params),
+    listIncidentComments: (id: string) => get(commentsPath(id), listOf(IncidentCommentSchema)),
+    /** Adds a Markdown comment to the incident timeline. */
+    createIncidentComment: async (id: string, content: string) =>
+      (await request("POST", commentsPath(id), z.looseObject({ data: IncidentCommentSchema }), { body: { content } })).data,
   };
 }
 
