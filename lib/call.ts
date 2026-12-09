@@ -4,8 +4,12 @@ import { scenario } from "@/lib/scenario";
 
 const read = (k: string) => process.env[k]?.trim() || undefined;
 
+/* Who Rudolph calls: the team's on-call phone, in the code so every deploy can call without any
+   setup (CALL_TO_NUMBER still overrides it). */
+const ON_CALL_NUMBER = "+420606205877";
+
 export const callConfig = () => ({
-  to: read("CALL_TO_NUMBER"),
+  to: read("CALL_TO_NUMBER") ?? ON_CALL_NUMBER,
   from: read("TELNYX_FROM_NUMBER") ?? "+420491200186",
   // Calm, neutral male voice ("Dan - Warm, Conversational and Polite"). Override with CALL_VOICE_ID.
   voice: read("CALL_VOICE_ID") ?? "fvVBPXuE7f1iX3dZLKFy",
