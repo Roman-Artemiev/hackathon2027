@@ -137,3 +137,7 @@
     @apply font-sans;
   }
 }
+@keyframes grow {
+  from { width: 0; }
+  to { width: 100%; }
+}

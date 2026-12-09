@@ -2,11 +2,9 @@
 
 import { useChat } from "@ai-sdk/react";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
-import { ArrowUp, RotateCcw, Square } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { useScenario } from "@/lib/store";
 import { ToolTrace } from "./tool-trace";
 
@@ -14,8 +12,7 @@ const QUICK = ["Find the Grinch in INC-1207", "Is it safe to roll back SW-14?"];
 
 export function Chat() {
   const [input, setInput] = useState("");
-  const { messages, sendMessage, status, stop, setMessages, error } = useChat();
-  const { setAlertCount, setGrinch, setPhase, reset } = useScenario();
+  const { messages, sendMessage, status, stop, error } = useChat();
   const bottom = useRef<HTMLDivElement>(null);
   const busy = status === "submitted" || status === "streaming";
 
@@ -23,11 +20,12 @@ export function Chat() {
     if (error) toast.error(error.message || "Chat request failed");
   }, [error]);
 
-  // Push tool results into the shared scenario store so the header and the map react.
+  // Push tool results into the shared store so the 3D map and panels react.
   useEffect(() => {
-    for (const m of messages) syncStore(m, { setAlertCount, setGrinch, setPhase });
+    const s = useScenario.getState();
+    for (const m of messages) syncStore(m, s);
     bottom.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, setAlertCount, setGrinch, setPhase]);
+  }, [messages]);
 
   const send = (text: string) => {
     if (!text.trim() || busy) return;
@@ -36,35 +34,40 @@ export function Chat() {
   };
 
   return (
-    <section className="flex min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
         {messages.length === 0 && (
-          <div className="space-y-3 pt-8">
-            <p className="text-2xl font-semibold">500 alerts → 1 Grinch → 1 click.</p>
-            <p className="text-sm text-muted-foreground">
-              Ask Rudolph which network change broke production. Grok calls Better Stack and IP Fabric, code scores
-              the suspects, Grok explains the evidence.
+          <div className="space-y-3 pt-2">
+            <p className="text-[15px] leading-snug text-white/85">
+              500 alerts → <span className="text-grinch">1 Grinch</span> → 1 click.
             </p>
-            <div className="flex flex-wrap gap-2 pt-2">
+            <p className="text-[12.5px] leading-relaxed text-white/50">
+              I read Better Stack and IP Fabric, code scores the suspects, I explain the evidence.
+            </p>
+            <div className="flex flex-col gap-1.5 pt-1">
               {QUICK.map((q) => (
-                <Button key={q} variant="outline" size="sm" onClick={() => send(q)}>
+                <button
+                  key={q}
+                  onClick={() => send(q)}
+                  className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-left text-[13px] text-white/75 transition hover:border-white/15 hover:bg-white/[0.06] hover:text-white"
+                >
                   {q}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
         )}
 
         {messages.map((m) => (
-          <div key={m.id} className={m.role === "user" ? "flex justify-end" : "space-y-2"}>
+          <div key={m.id} className={m.role === "user" ? "flex justify-end" : "space-y-1.5"}>
             {m.parts.map((part, i) => {
               if (part.type === "text") {
                 return m.role === "user" ? (
-                  <div key={i} className="max-w-[85%] rounded-lg bg-secondary px-3 py-2 text-sm">
+                  <div key={i} className="max-w-[85%] rounded-lg bg-white/[0.08] px-3 py-1.5 text-[13px]">
                     {part.text}
                   </div>
                 ) : (
-                  <div key={i} className="whitespace-pre-wrap text-sm leading-relaxed">
+                  <div key={i} className="whitespace-pre-wrap text-[13px] leading-relaxed text-white/85">
                     {part.text}
                   </div>
                 );
@@ -76,74 +79,54 @@ export function Chat() {
             })}
           </div>
         ))}
-        {status === "submitted" && <p className="text-sm text-muted-foreground">Rudolph is sniffing…</p>}
+        {status === "submitted" && <p className="font-mono text-[11px] text-white/40">Rudolph is sniffing…</p>}
         <div ref={bottom} />
       </div>
 
       <form
-        className="flex items-end gap-2 border-t p-3"
+        className="flex items-center gap-2 border-t border-white/[0.07] p-2.5"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
         }}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          title="Reset demo"
-          onClick={() => {
-            stop();
-            setMessages([]);
-            reset();
-          }}
-        >
-          <RotateCcw />
-        </Button>
-        <Textarea
+        <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send(input);
-            }
-          }}
-          placeholder="What broke? e.g. find the Grinch in INC-1207"
-          rows={1}
-          className="max-h-32 min-h-9 resize-none"
+          placeholder="Ask Rudolph…"
+          className="h-9 flex-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-[13px] outline-none placeholder:text-white/35 focus:border-white/20"
         />
         {busy ? (
-          <Button type="button" size="icon" variant="secondary" onClick={() => stop()} title="Stop">
-            <Square />
-          </Button>
+          <button type="button" onClick={() => stop()} className="grid size-9 place-items-center rounded-lg bg-white/10" aria-label="Stop">
+            <Square className="size-3.5" />
+          </button>
         ) : (
-          <Button type="submit" size="icon" disabled={!input.trim()} title="Send">
-            <ArrowUp />
-          </Button>
+          <button type="submit" disabled={!input.trim()} className="grid size-9 place-items-center rounded-lg bg-white text-black transition disabled:bg-white/10 disabled:text-white/40" aria-label="Send">
+            <ArrowUp className="size-4" />
+          </button>
         )}
       </form>
-    </section>
+    </div>
   );
 }
 
-type StoreSetters = Pick<ReturnType<typeof useScenario.getState>, "setAlertCount" | "setGrinch" | "setPhase">;
-
-function syncStore(m: UIMessage, s: StoreSetters) {
+function syncStore(m: UIMessage, s: ReturnType<typeof useScenario.getState>) {
   for (const part of m.parts) {
     if (!isToolUIPart(part) || part.state !== "output-available") continue;
     const name = getToolName(part);
     const out = part.output as Record<string, unknown>;
-    if (name === "bstack_incident" && typeof out.alert_count === "number") {
+    if (name === "bstack_incident" && typeof out.alert_count === "number" && s.phase === "calm") {
       s.setAlertCount(out.alert_count);
       s.setPhase("storm");
     }
     if (name === "score_changes" && Array.isArray(out.causes)) {
       const root = (out.causes as { hostname: string; verdict: string }[]).find((c) => c.verdict === "root_cause");
-      if (root) {
+      if (root && !s.grinch) {
         s.setGrinch(root.hostname);
+        s.selectRack("R7");
         s.setPhase("found");
       }
     }
+    if (name === "ipf_path" && out.status === "ok" && s.phase === "found") s.setPhase("verified");
   }
 }
