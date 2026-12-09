@@ -191,7 +191,8 @@ function deviceInfo(d: Device, eyebrow: string): HoverInfo {
   };
 }
 
-export function unitInfo(layout: Layout, cab: Cab, u: number, phase: Phase, grinch: string | null): HoverInfo {
+/** `rackAlerts`: per-rack alert counts from /api/topology; falls back to the scripted HOT_RACKS. */
+export function unitInfo(layout: Layout, cab: Cab, u: number, phase: Phase, grinch: string | null, rackAlerts?: Record<string, number>): HoverInfo {
   const live = layout.id === "prague-1" && (phase === "storm" || phase === "found");
   const floor = layout.floors[cab.floor] ?? "";
 
@@ -220,11 +221,11 @@ export function unitInfo(layout: Layout, cab: Cab, u: number, phase: Phase, grin
 
   if (cab.id.startsWith("R")) {
     const n = Number(cab.id.slice(1));
-    const alerts = HOT_RACKS[cab.id];
+    const alerts = rackAlerts ? rackAlerts[cab.id] : HOT_RACKS[cab.id];
     if (u >= cab.units - 2) {
       const h = cab.hosts[u - (cab.units - 2)];
       const d = network().byHost.get(h)!;
-      const isGrinch = h === "SW-14" && grinch;
+      const isGrinch = h === grinch;
       const info = deviceInfo(d, `${floor} · rack ${cab.id} · U${41 - (cab.units - 1 - u)} · top of rack`);
       if (isGrinch) {
         info.status = { label: "Grinch: ACL changed 02:58", tone: "grinch" };

@@ -14,6 +14,7 @@ export function Chat() {
   const [input, setInput] = useState("");
   const { messages, sendMessage, status, stop, error } = useChat();
   const bottom = useRef<HTMLDivElement>(null);
+  const synced = useRef(new Set<string>());
   const busy = status === "submitted" || status === "streaming";
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export function Chat() {
   // Push tool results into the shared store so the 3D map and panels react.
   useEffect(() => {
     const s = useScenario.getState();
-    for (const m of messages) syncStore(m, s);
+    for (const m of messages) syncStore(m, s, synced.current);
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -110,22 +111,32 @@ export function Chat() {
   );
 }
 
-function syncStore(m: UIMessage, s: ReturnType<typeof useScenario.getState>) {
+/**
+ * Tool results drive the server incident (the store mirrors it): the first incident read during a
+ * calm phase starts the storm, a root_cause verdict marks it found. Each tool call acts once.
+ */
+function syncStore(m: UIMessage, s: ReturnType<typeof useScenario.getState>, done: Set<string>) {
+  const phase = s.server.incident?.state.phase;
+  if (!phase) return; // not hydrated (e.g. /backend page): never guess the server phase
   for (const part of m.parts) {
-    if (!isToolUIPart(part) || part.state !== "output-available") continue;
+    if (!isToolUIPart(part) || part.state !== "output-available" || done.has(part.toolCallId)) continue;
     const name = getToolName(part);
     const out = part.output as Record<string, unknown>;
-    if (name === "bstack_incident" && typeof out.alert_count === "number" && s.phase === "calm") {
-      s.setAlertCount(out.alert_count);
-      s.setPhase("storm");
+    if (name === "bstack_incident" && typeof out.alert_count === "number") {
+      if (s.server.pending) return; // retry on the next messages update
+      done.add(part.toolCallId);
+      if (phase === "calm") void s.storm();
     }
     if (name === "score_changes" && Array.isArray(out.causes)) {
       const root = (out.causes as { hostname: string; verdict: string }[]).find((c) => c.verdict === "root_cause");
-      if (root && !s.grinch) {
-        s.setGrinch(root.hostname);
-        s.selectRack("R7");
-        s.setPhase("found");
+      if (!root) {
+        done.add(part.toolCallId);
+        continue;
       }
+      if (s.server.pending) return;
+      done.add(part.toolCallId);
+      if (phase === "storm") void s.find();
+      else if (phase === "calm") void s.advanceTo("found");
     }
   }
 }

@@ -27,3 +27,17 @@ Open `/backend` (or click **Test backend** in the header) for the API playground
 ## Next
 
 Better Stack live · 3D map (three/r3f/drei) · rollback button + diff view · Grok answer cache / offline mode.
+
+## Telegram alerts
+
+Set `TELEGRAM_BOT_TOKEN` and comma-separated `TELEGRAM_CHAT_IDS` in `.env.local` (never `NEXT_PUBLIC_*`). Each recipient must send `/start` to the bot. The app sends labeled demo messages when an alert storm starts and when rollback succeeds, plus notifications for uncaught server request errors. Telegram failures do not fail the app action.
+
+For real Better Stack incidents without paid webhooks, set `TELEGRAM_POLLING_ENABLED=true` and `BETTERSTACK_API_TOKEN`, then restart `npm run dev` or `npm start`. The server polls every 30 seconds, forwarding the incident name, status, cause and link to each configured chat. The first successful poll records existing incidents without sending historical alerts. Subsequent new incidents and status changes send messages; unsuccessful recipients are retried on the next poll. Mock incidents never enter this polling path (`DATA_MODE=mock` disables it).
+
+Keep **one persistent Node server** running with a writable, persistent `TELEGRAM_STATE_FILE` (default `.telegram-state/delivered.json`, ignored by Git). Polling continues without an open browser. Multiple replicas and serverless hosting need a separate scheduled worker and shared delivery store. If the server is stopped or offline, notifications stop; a crash between sending and saving delivery state can repeat a message. These are app-generated incident summaries, not exact copies of Better Stack's notification emails.
+
+Telegram messages use bold status headings, short impact and recovery sections, local timestamps (`TELEGRAM_TIMEZONE`, default Europe/Prague), and incident references. Recovery messages reply to the original demo alert while that server process is alive; they are sent quietly. App-created demo incidents are excluded from polling notifications to avoid duplicate updates. Server errors on the same route are grouped for five minutes. Set `TELEGRAM_APP_URL` to a public HTTPS app URL to show an Open Grinch Hunter button; Better Stack incident links get their own button.
+
+Telegram also supports `/start`, `/status`, `/help`, and Latest status / Help buttons. Only the configured private chat IDs can use these controls; they never execute a rollback. A demo's original card updates through detected → cause found → recovered, with expandable technical details and one short recovery reply. Reset or rerun marks the previous active demo as ended, without claiming verified recovery. Better Stack acknowledgements and resolutions update their original card when its message ID is available; reopened incidents send a new alert. Better Stack message IDs are retained in the delivery state file. Demo card references live in the server process, like the demo itself.
+
+Command polling runs every three seconds on the same single Node server, records its offset in `TELEGRAM_BOT_STATE_FILE`, and leaves existing Telegram webhooks untouched (commands stop if one is configured). Set `TELEGRAM_BOT_ENABLED=false` to disable commands and callback buttons.

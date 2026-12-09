@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { TransitionError, formatDuration, getState, markFound, mttrSeconds, reset, rollback, setNote, startStorm, type Grinch } from "./state";
+import { TransitionError, mockLink, formatDuration, getState, markFound, mttrSeconds, reset, rollback, setNote, startStorm, type Grinch } from "./state";
 
 const g: Grinch = { hostname: "SW-14", rack: "R7", changeId: "chg-001", at: "2026-12-24T02:58:00Z", summary: "ACL" };
 const t = (s: number) => new Date(Date.UTC(2026, 11, 9, 12, 0, s));
@@ -8,7 +8,7 @@ describe("incident state", () => {
   beforeEach(() => reset());
 
   it("starts calm", () => {
-    expect(getState()).toEqual({ phase: "calm", grinch: null, startedAt: null, foundAt: null, rolledBackAt: null, rolledBackChange: null, note: null });
+    expect(getState()).toEqual({ phase: "calm", grinch: null, startedAt: null, foundAt: null, rolledBackAt: null, rolledBackChange: null, note: null, betterstack: mockLink() });
     expect(mttrSeconds(getState(), t(50))).toBe(0);
   });
 

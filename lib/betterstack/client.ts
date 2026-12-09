@@ -27,6 +27,7 @@ export const IncidentAttributesSchema = z.looseObject({
   acknowledged_at: nullableStr,
   resolved_at: nullableStr,
   team_name: nullableStr,
+  team_id: nullableStr,
   regions: z.array(z.string()).nullish(),
 });
 
@@ -79,6 +80,43 @@ export const IncidentCommentSchema = z.looseObject({
 });
 
 export type BsIncident = z.infer<typeof IncidentSchema>;
+
+// Create / acknowledge / resolve. Verified 2026-12 against the docs ("Create a new incident",
+// "Acknowledge an ongoing incident", "Resolve an ongoing incident", documented on /api/v8 at
+// incidents.betterstack.com) and against the live account: POST {base}{incidentsPath} on /api/v3
+// answers 422 "required_attributes: summary, requester_email" for an empty body, i.e. same contract.
+//   POST {incidentsPath}                 { requester_email, summary, name?, description?, call, sms, email,
+//                                          push, critical_alert, team_wait }  -> 201 { data: incident }
+//   POST {incidentsPath}/{id}/acknowledge { acknowledged_by? } -> 200 { data }   (409 if already ack/resolved)
+//   POST {incidentsPath}/{id}/resolve     { resolved_by? }     -> 200 { data }   (409 if already resolved)
+export type CreateIncidentInput = {
+  /** Required with an API token: e-mail of a member of the Better Stack team. */
+  requesterEmail: string;
+  /** One-line summary; returned as `cause`. */
+  summary: string;
+  name?: string;
+  /** Posted as the incident's first comment. */
+  description?: string;
+};
+
+/**
+ * Every notification channel off: creating a demo incident must never page anyone.
+ * team_wait: null -> "the team isn't notified" (any value that isn't a whole number >= 0).
+ */
+export const SILENT_NOTIFICATIONS = {
+  call: false,
+  sms: false,
+  email: false,
+  push: false,
+  critical_alert: false,
+  team_wait: null,
+} as const;
+
+/** Dashboard link for an incident (the API's `url` attribute is the monitored URL, not the incident page). */
+export function incidentDashboardUrl(id: string, teamId?: string | null): string {
+  const base = "https://uptime.betterstack.com";
+  return teamId ? `${base}/team/${encodeURIComponent(teamId)}/incidents/${encodeURIComponent(id)}` : `${base}/incidents/${encodeURIComponent(id)}`;
+}
 export type BsIncidentComment = z.infer<typeof IncidentCommentSchema>;
 export type BsMonitor = z.infer<typeof MonitorSchema>;
 export type BsPagination = z.infer<typeof PaginationSchema>;
@@ -113,8 +151,9 @@ export type ListIncidentsParams = {
 
 export function createBetterStackClient(opts: ClientOptions) {
   const base = (opts.baseUrl ?? process.env.BETTERSTACK_API_BASE?.trim() ?? DEFAULT_BASE).replace(/\/+$/, "") || DEFAULT_BASE;
-  const incidentsPath = opts.incidentsPath ?? process.env.BETTERSTACK_INCIDENTS_PATH?.trim() ?? DEFAULT_INCIDENTS_PATH;
-  const monitorsPath = opts.monitorsPath ?? process.env.BETTERSTACK_MONITORS_PATH?.trim() ?? DEFAULT_MONITORS_PATH;
+  // `||`: an empty env value (as copied from .env.example) means "use the default".
+  const incidentsPath = opts.incidentsPath ?? (process.env.BETTERSTACK_INCIDENTS_PATH?.trim() || DEFAULT_INCIDENTS_PATH);
+  const monitorsPath = opts.monitorsPath ?? (process.env.BETTERSTACK_MONITORS_PATH?.trim() || DEFAULT_MONITORS_PATH);
   const doFetch = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
 
@@ -140,7 +179,10 @@ export function createBetterStackClient(opts: ClientOptions) {
     } catch (e) {
       throw new BetterStackError(`Better Stack request failed: ${(e as Error).message}`);
     }
-    if (!res.ok) throw new BetterStackError(`Better Stack ${res.status} on ${url.pathname}`, res.status);
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
+      throw new BetterStackError(`Better Stack ${res.status} on ${method} ${url.pathname}${detail ? `: ${detail}` : ""}`, res.status);
+    }
     const parsed = schema.safeParse(await res.json());
     if (!parsed.success) throw new BetterStackError(`Better Stack response did not match schema: ${parsed.error.message}`);
     return parsed.data;
@@ -148,18 +190,36 @@ export function createBetterStackClient(opts: ClientOptions) {
 
   const get = <T extends z.ZodType>(path: string, schema: T, query?: Record<string, unknown>) =>
     request("GET", path, schema, { query });
-  const commentsPath = (id: string) => `${incidentsPath}/${encodeURIComponent(id)}/comments`;
+  const incidentPath = (id: string) => `${incidentsPath}/${encodeURIComponent(id)}`;
+  const commentsPath = (id: string) => `${incidentPath(id)}/comments`;
+  const one = z.looseObject({ data: IncidentSchema });
 
   return {
     listIncidents: (params: ListIncidentsParams = {}) => get(incidentsPath, listOf(IncidentSchema), params),
-    getIncident: async (id: string) =>
-      (await get(`${incidentsPath}/${encodeURIComponent(id)}`, z.looseObject({ data: IncidentSchema }))).data,
+    getIncident: async (id: string) => (await get(incidentPath(id), one)).data,
     listMonitors: (params: { page?: number; per_page?: number } = {}) =>
       get(monitorsPath, listOf(MonitorSchema), params),
     listIncidentComments: (id: string) => get(commentsPath(id), listOf(IncidentCommentSchema)),
     /** Adds a Markdown comment to the incident timeline. */
     createIncidentComment: async (id: string, content: string) =>
       (await request("POST", commentsPath(id), z.looseObject({ data: IncidentCommentSchema }), { body: { content } })).data,
+    /** Opens a manual incident with ALL notifications disabled (see SILENT_NOTIFICATIONS). */
+    createIncident: async (input: CreateIncidentInput) =>
+      (
+        await request("POST", incidentsPath, one, {
+          body: {
+            requester_email: input.requesterEmail,
+            summary: input.summary,
+            ...(input.name !== undefined && { name: input.name }),
+            ...(input.description !== undefined && { description: input.description }),
+            ...SILENT_NOTIFICATIONS,
+          },
+        })
+      ).data,
+    acknowledgeIncident: async (id: string, acknowledgedBy?: string) =>
+      (await request("POST", `${incidentPath(id)}/acknowledge`, one, { body: acknowledgedBy ? { acknowledged_by: acknowledgedBy } : {} })).data,
+    resolveIncident: async (id: string, resolvedBy?: string) =>
+      (await request("POST", `${incidentPath(id)}/resolve`, one, { body: resolvedBy ? { resolved_by: resolvedBy } : {} })).data,
   };
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateAlertStorm } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
 import { analyze, failingFlow } from "./analysis";
-import type { IncidentState } from "./state";
+import { mockLink, type IncidentState } from "./state";
 import { buildTimeline } from "./timeline";
 import { buildTopology } from "./topology";
 
@@ -70,7 +70,7 @@ describe("buildTopology", () => {
 });
 
 describe("buildTimeline", () => {
-  const base: IncidentState = { phase: "calm", grinch: null, startedAt: null, foundAt: null, rolledBackAt: null, rolledBackChange: null, note: null };
+  const base: IncidentState = { phase: "calm", grinch: null, startedAt: null, foundAt: null, rolledBackAt: null, rolledBackChange: null, note: null, betterstack: mockLink() };
 
   it("calm: only snapshot + changes", () => {
     const tl = buildTimeline(scenario, base, alerts);

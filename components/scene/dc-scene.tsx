@@ -9,12 +9,42 @@ import { rngFrom } from "@/lib/ipf/rng";
 import { FLOOR_H, layoutFor, unitInfo, type Cab, type Layout } from "@/lib/site-layouts";
 import { useHover, useScenario, type Floor, type Phase } from "@/lib/store";
 
-// One building per site (data centres and HQ have two floors). Prague-1 carries the incident:
-// R1/R2/R7 go red, SW-14 (rack R7, top unit) turns Grinch green, rollback sends a green wave.
-// Outside: a snowy campus with decorated trees.
+// One building per site (data centres and HQ have two floors). Prague-1 carries the incident.
+// Server-driven where /api/topology has data: rack LEDs follow racks[].status (down = red,
+// slow = orange), the Grinch unit follows grinch.hostname/rack, blast arcs follow blastRadius[].to.
+// The other ~20 filler racks, other sites and the campus are decorative. The static maps below are
+// only the fallback until the first topology arrives.
+// Rollback sends a green wave. Outside: a snowy campus with decorated trees.
 
-const HOT: Record<string, "red" | "orange"> = { R1: "red", R2: "red", R7: "red", R3: "orange", R5: "orange" };
-const ARC_TARGETS = ["R1", "R2", "R3"];
+type Hot = Record<string, "red" | "orange">;
+const HOT_FALLBACK: Hot = { R1: "red", R2: "red", R7: "red", R3: "orange", R5: "orange" };
+const ARC_FALLBACK = ["R1", "R2", "R3"];
+type GrinchAt = { rack: string; host: string };
+
+/** Rack heat from the server topology (current phase only), else the scripted fallback. */
+function useHot(): Hot {
+  const topo = useScenario((s) => s.server.topology);
+  const phase = useScenario((s) => s.phase);
+  return useMemo(() => {
+    if (!topo || topo.phase !== phase) return HOT_FALLBACK;
+    const out: Hot = {};
+    for (const r of topo.racks) if (r.status !== "ok") out[r.rack] = r.status === "down" ? "red" : "orange";
+    return out;
+  }, [topo, phase]);
+}
+
+/** Where the Grinch sits: server grinch (hostname + rack), else SW-14 in R7. */
+function useGrinchAt(): GrinchAt {
+  const g = useScenario((s) => s.server.topology?.grinch ?? s.server.incident?.state.grinch ?? null);
+  const rack = useScenario((s) => s.grinchRack);
+  return useMemo(() => ({ rack: g?.rack ?? rack ?? "R7", host: g?.hostname ?? "SW-14" }), [g, rack]);
+}
+
+/** Unit index of `host` in a named rack (top two units are the ToRs), else the top unit. */
+const unitOf = (cab: Cab, host: string) => {
+  const i = cab.hosts.indexOf(host);
+  return i >= 0 && i < 2 ? cab.units - 2 + i : cab.units - 1;
+};
 
 const C = {
   gold: new THREE.Color("#ffbf5a").multiplyScalar(1.3),
@@ -32,7 +62,7 @@ const floorY = (f: number) => f * FLOOR_H;
 const visible = (c: Cab, floor: Floor) => floor === "all" || c.floor === floor;
 const yBase = (c: Cab, floor: Floor) => (floor === "all" ? floorY(c.floor) : 0);
 
-function ledColor(cab: Cab, idx: number, u: number, incidentSite: boolean, phase: Phase, t: number, grinch: string | null, out: THREE.Color) {
+function ledColor(cab: Cab, idx: number, u: number, incidentSite: boolean, phase: Phase, t: number, grinch: string | null, hotMap: Hot, at: GrinchAt, out: THREE.Color) {
   const seed = (idx * 31 + u * 7) % 13;
   const twinkle = 0.55 + 0.45 * Math.sin(t * 1.6 + seed * 1.7);
   if (cab.tone === "core") return out.copy(C.blue).multiplyScalar(0.55 + 0.25 * twinkle);
@@ -44,8 +74,8 @@ function ledColor(cab: Cab, idx: number, u: number, incidentSite: boolean, phase
     return out.copy(C.green).multiplyScalar(0.4 + wave * 0.8);
   }
   if (!live) return out.copy(seed % 3 === 0 ? C.warm : C.gold).multiplyScalar(seed % 2 ? 0.22 + 0.33 * twinkle : 0.14);
-  if (grinch && cab.id === "R7" && u === cab.units - 1) return out.copy(C.grinch).multiplyScalar(0.7 + 0.6 * Math.abs(Math.sin(t * 4)));
-  const hot = HOT[cab.id];
+  if (grinch && cab.id === at.rack && u === unitOf(cab, at.host)) return out.copy(C.grinch).multiplyScalar(0.7 + 0.6 * Math.abs(Math.sin(t * 4)));
+  const hot = hotMap[cab.id];
   if (hot === "red") return out.copy(C.red).multiplyScalar(seed % 3 ? 0.5 + 0.45 * Math.abs(Math.sin(t * 5 + seed)) : 0.22);
   if (hot === "orange") return out.copy(C.orange).multiplyScalar(seed % 2 ? 0.65 : 0.22);
   return out.copy(C.dim);
@@ -59,6 +89,9 @@ function Racks({ layout }: { layout: Layout }) {
   const selected = useScenario((s) => s.selectedRack);
   const selectRack = useScenario((s) => s.selectRack);
   const setHover = useHover((s) => s.set);
+  const hotMap = useHot();
+  const at = useGrinchAt();
+  const topo = useScenario((s) => s.server.topology);
   const incidentSite = layout.id === "prague-1";
   const cabs = useMemo(() => layout.cabs.filter((c) => visible(c, floor)), [layout, floor]);
   const chunkMap = useMemo(() => cabs.flatMap((c, ci) => Array.from({ length: c.units * 2 }, (_, k) => ({ ci, u: k % c.units }))), [cabs]);
@@ -110,7 +143,7 @@ function Racks({ layout }: { layout: Layout }) {
       cabs.forEach((c, ci) => {
         for (let u = 0; u < c.units; u++) {
           if (hovered && hovered.ci === ci && hovered.u === u) m.setColorAt(i++, C.hover);
-          else m.setColorAt(i++, ledColor(c, ci, u, incidentSite, phase, t, grinch, col));
+          else m.setColorAt(i++, ledColor(c, ci, u, incidentSite, phase, t, grinch, hotMap, at, col));
         }
       });
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -122,7 +155,8 @@ function Racks({ layout }: { layout: Layout }) {
     if (!hit) return;
     document.body.style.cursor = "pointer";
     if (!hovered || hovered.ci !== hit.ci || hovered.u !== hit.u) setHovered(hit);
-    setHover(unitInfo(layout, cabs[hit.ci], hit.u, phase, grinch), e.nativeEvent.clientX, e.nativeEvent.clientY);
+    const alerts = topo && topo.phase === phase ? Object.fromEntries(topo.racks.map((r) => [r.rack, r.alertCount])) : undefined;
+    setHover(unitInfo(layout, cabs[hit.ci], hit.u, phase, grinch, alerts), e.nativeEvent.clientX, e.nativeEvent.clientY);
   };
   const onOut = () => {
     document.body.style.cursor = "";
@@ -452,6 +486,8 @@ function BlastArcs({ layout }: { layout: Layout }) {
   const phase = useScenario((s) => s.phase);
   const grinch = useScenario((s) => s.grinch);
   const floor = useScenario((s) => s.floor);
+  const blast = useScenario((s) => s.server.topology);
+  const at = useGrinchAt();
   const lines = useRef<(THREE.Object3D | null)[]>([]);
   useFrame((_, dt) => {
     for (const l of lines.current) {
@@ -461,10 +497,17 @@ function BlastArcs({ layout }: { layout: Layout }) {
   });
   if (layout.id !== "prague-1" || !grinch || phase !== "found" || floor === 1) return null;
   const by = new Map(layout.cabs.map((c) => [c.id, c]));
-  const src = by.get("R7")!;
+  const src = by.get(at.rack);
+  if (!src) return null;
+  // Racks of the server's blast radius (devices hit through the Grinch), minus the Grinch's own rack.
+  const rackOf = new Map(blast?.devices.map((d) => [d.hostname, d.rack]) ?? []);
+  const targets =
+    blast && blast.phase === "found"
+      ? [...new Set(blast.blastRadius.map((e) => rackOf.get(e.to)).filter((r): r is string => !!r && r !== at.rack && by.has(r)))]
+      : ARC_FALLBACK;
   return (
     <group>
-      {ARC_TARGETS.map((id, i) => {
+      {targets.map((id, i) => {
         const t = by.get(id)!;
         return (
           <QuadraticBezierLine
@@ -492,13 +535,20 @@ function GrinchLabel({ layout }: { layout: Layout }) {
   const phase = useScenario((s) => s.phase);
   const grinch = useScenario((s) => s.grinch);
   const floor = useScenario((s) => s.floor);
-  const r7 = layout.cabs.find((c) => c.id === "R7");
-  if (layout.id !== "prague-1" || !r7 || !grinch || phase !== "found" || floor === 1) return null;
+  const g = useScenario((s) => s.server.topology?.grinch ?? s.server.incident?.state.grinch ?? null);
+  const at = useGrinchAt();
+  const cab = layout.cabs.find((c) => c.id === at.rack);
+  if (layout.id !== "prague-1" || !cab || !grinch || phase !== "found" || floor === 1) return null;
+  // "ACL line 40 flipped from permit to deny…" → "ACL line 40"
+  const what = g ? g.summary.split(/ (?:flipped|changed|from|for) /)[0].slice(0, 28) : "ACL line 40";
+  const when = g ? g.at.slice(11, 16) : "02:58";
   return (
-    <Html position={[r7.x, r7.h + 0.5, r7.z]} center distanceFactor={13} zIndexRange={[20, 0]}>
+    <Html position={[cab.x, cab.h + 0.5, cab.z]} center distanceFactor={13} zIndexRange={[20, 0]}>
       <div className="pointer-events-none w-max -translate-y-6 rounded-md border border-grinch/60 bg-black/80 px-2.5 py-1.5 shadow-[0_0_24px_rgba(163,230,53,0.3)]">
-        <div className="font-mono text-[9px] uppercase tracking-widest text-grinch/80">Grinch · rack R7 · F1</div>
-        <div className="text-[13px] font-medium text-grinch">SW-14 · ACL line 40 · 02:58</div>
+        <div className="font-mono text-[9px] uppercase tracking-widest text-grinch/80">Grinch · rack {at.rack} · F1</div>
+        <div className="text-[13px] font-medium text-grinch">
+          {at.host} · {what} · {when}
+        </div>
       </div>
     </Html>
   );
@@ -512,6 +562,7 @@ function CameraRig({ layout }: { layout: Layout }) {
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
   const grinch = useScenario((s) => s.grinch);
   const floor = useScenario((s) => s.floor);
+  const grinchRack = useGrinchAt().rack;
   const anim = useRef<Anim | null>(null);
 
   useEffect(() => {
@@ -522,9 +573,9 @@ function CameraRig({ layout }: { layout: Layout }) {
     let to = new THREE.Vector3(cx + r * 0.5, ty + r * 0.62, cz + r * 0.92);
     let toT = new THREE.Vector3(cx + r * 0.12, ty, cz);
     if (grinch && layout.id === "prague-1" && floor !== 1) {
-      const r7 = layout.cabs.find((c) => c.id === "R7")!;
-      toT = new THREE.Vector3(r7.x - 1.5, 1.5, r7.z);
-      to = new THREE.Vector3(r7.x + 5, 11, r7.z + 13);
+      const gc = layout.cabs.find((c) => c.id === grinchRack) ?? layout.cabs.find((c) => c.id === "R7")!;
+      toT = new THREE.Vector3(gc.x - 1.5, 1.5, gc.z);
+      to = new THREE.Vector3(gc.x + 5, 11, gc.z + 13);
     }
     const first = anim.current === null;
     anim.current = {
@@ -536,7 +587,7 @@ function CameraRig({ layout }: { layout: Layout }) {
       toT,
       ms: first ? 2600 : 1300,
     };
-  }, [layout, grinch, floor, camera, controls]);
+  }, [layout, grinch, grinchRack, floor, camera, controls]);
 
   useFrame(() => {
     const a = anim.current;

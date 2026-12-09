@@ -1,13 +1,15 @@
 "use client";
 
-import { LayoutGrid, RotateCcw, Terminal } from "lucide-react";
+import { LayoutGrid, Loader2, RotateCcw, Terminal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SNAPSHOTS } from "@/lib/ipf/snapshots";
 import { scenario } from "@/lib/scenario";
 import { SITES } from "@/lib/site-layouts";
 import { INCIDENT_SNAPSHOT, useScenario } from "@/lib/store";
+import { incidentLabel } from "@/lib/client/incident";
 import { cn } from "@/lib/utils";
+import { SourceBadges } from "./sources";
 
 function useIncidentClock(active: boolean) {
   const [now, setNow] = useState<string | null>(null);
@@ -23,7 +25,9 @@ function useIncidentClock(active: boolean) {
 }
 
 export function Topbar() {
-  const { phase, grinch, goTo, site, view, snapshot, setView } = useScenario();
+  const { phase, grinch, rollback, site, view, snapshot, setView } = useScenario();
+  const pending = useScenario((s) => s.server.pending);
+  const incidentId = useScenario((s) => s.server.incident?.state.betterstack.incidentId);
   const clock = useIncidentClock(true);
   const snap = SNAPSHOTS.find((s) => s.num === snapshot)!;
   const live = snapshot === INCIDENT_SNAPSHOT;
@@ -40,7 +44,7 @@ export function Topbar() {
           <span className="text-white/75">{view}</span>
         ) : incident && site === "prague-1" ? (
           <span className={cn(phase === "rolledBack" ? "text-ok" : "text-orange-400")}>
-            Incident · {scenario.incident.id}
+            Incident · {incidentId ? incidentLabel(incidentId) : scenario.incident.id}
             {phase === "rolledBack" && " · resolved"}
           </span>
         ) : (
@@ -48,9 +52,13 @@ export function Topbar() {
         )}
       </nav>
 
+      <div className="ml-auto">
+        <SourceBadges />
+      </div>
+
       <Link
         href="/backend"
-        className="ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-[11px] uppercase tracking-[0.12em] text-white/40 transition hover:bg-white/[0.05] hover:text-white/80"
+        className="flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-[11px] uppercase tracking-[0.12em] text-white/40 transition hover:bg-white/[0.05] hover:text-white/80"
       >
         <Terminal className="size-3.5" />
         Test backend
@@ -65,11 +73,11 @@ export function Topbar() {
       </button>
 
       <button
-        disabled={phase !== "found"}
-        onClick={() => goTo("rolledBack")}
+        disabled={phase !== "found" || pending !== null}
+        onClick={() => void rollback()}
         className="flex h-9 items-center gap-2 rounded-lg bg-white px-3.5 text-[13.5px] font-medium text-[#08090e] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/35"
       >
-        <RotateCcw className="size-4" />
+        {pending === "rollback" ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}
         {grinch ? `Roll back ${grinch}` : "Roll back"}
       </button>
     </header>

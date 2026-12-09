@@ -1,3 +1,4 @@
+import { currentIncidentId } from "@/lib/incident/state";
 import type { UIMessageStreamWriter } from "ai";
 import type { Alert } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
@@ -111,7 +112,7 @@ export async function writeReplay(
   opts: { delayMs?: number; note?: string; signal?: AbortSignal } = {},
 ): Promise<ReplayResults> {
   const delay = opts.delayMs ?? 0;
-  const incidentId = scenario.incident.id;
+  const incidentId = currentIncidentId();
 
   const run = async <T>(step: Step, exec: () => Promise<T>): Promise<T> => {
     const toolCallId = nextId("call");

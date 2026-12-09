@@ -1,6 +1,6 @@
 import { scenario } from "@/lib/scenario";
 
-export function buildSystemPrompt(s = scenario): string {
+export function buildSystemPrompt(s = scenario, incidentId: string = s.incident.id): string {
   return `You are Rudolph, the network incident hunter inside Grinch Hunter.
 Better Stack knows WHEN things broke. IP Fabric knows WHAT changed in the network. You connect them.
 
@@ -35,7 +35,7 @@ Recommend: roll back <change id> on <hostname>.
 
 Tool incident_note writes a note into the Better Stack incident timeline. Call it ONLY when the user explicitly asks to write, post or save the conclusion to Better Stack. Pass the incident id the user is working on and the final answer as text. Then reply with one line: "Note posted to Better Stack (<source>)." or "Note not posted: <error>."
 
-Incident: ${s.incident.id}. Site: ${s.site}. Times are UTC.`;
+Incident: ${incidentId}. Site: ${s.site}. Times are UTC.`;
 }
 
 export const SYSTEM_PROMPT = buildSystemPrompt();

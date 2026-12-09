@@ -90,4 +90,44 @@ describe("Better Stack client", () => {
   it("comment create surfaces HTTP errors", async () => {
     await expect(setup(json({ errors: "read only" }, 403)).c.createIncidentComment("1", "x")).rejects.toMatchObject({ status: 403 });
   });
+
+  it("createIncident POSTs requester, summary and disables every notification", async () => {
+    const { c, fetch } = setup(json({ data: { ...incident, attributes: { ...incident.attributes, team_id: "t1" } } }, 201));
+    const inc = await c.createIncident({ requesterEmail: "me@example.com", summary: "storm", name: "Xmas", description: "demo" });
+    expect(inc.id).toBe("123456789");
+    expect(inc.attributes.team_id).toBe("t1");
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.toString()).toBe("https://bs.test/api/v3/incidents");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      requester_email: "me@example.com",
+      summary: "storm",
+      name: "Xmas",
+      description: "demo",
+      call: false,
+      sms: false,
+      email: false,
+      push: false,
+      critical_alert: false,
+      team_wait: null,
+    });
+  });
+
+  it("resolveIncident / acknowledgeIncident POST to /{id}/resolve and /{id}/acknowledge", async () => {
+    const { c, fetch } = setup(async () => json({ data: { ...incident, attributes: { ...incident.attributes, status: "Resolved" } }, included: [] }));
+    expect((await c.resolveIncident("42", "Rudolph")).attributes.status).toBe("Resolved");
+    await c.acknowledgeIncident("42");
+    const calls = fetch.mock.calls as unknown as [URL, RequestInit][];
+    expect(calls[0][0].toString()).toBe("https://bs.test/api/v3/incidents/42/resolve");
+    expect(JSON.parse(calls[0][1].body as string)).toEqual({ resolved_by: "Rudolph" });
+    expect(calls[1][0].toString()).toBe("https://bs.test/api/v3/incidents/42/acknowledge");
+    expect(JSON.parse(calls[1][1].body as string)).toEqual({});
+  });
+
+  it("resolve surfaces 409 with status and body detail", async () => {
+    await expect(setup(json({ errors: "Incident was already resolved." }, 409)).c.resolveIncident("1")).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("already resolved"),
+    });
+  });
 });

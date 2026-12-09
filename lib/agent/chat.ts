@@ -11,7 +11,8 @@ import {
 } from "ai";
 import { env } from "@/lib/env";
 import { chatMode, replayDelayMs } from "./mode";
-import { SYSTEM_PROMPT } from "./prompt";
+import { currentIncidentId } from "@/lib/incident/state";
+import { buildSystemPrompt } from "./prompt";
 import { writeReplay } from "./replay";
 import { tools } from "./tools";
 
@@ -88,7 +89,7 @@ async function pipeLive(
     const xai = createXai({ apiKey: env.xai.apiKey });
     const result = streamText({
       model: xai(env.xai.model),
-      system: SYSTEM_PROMPT,
+      system: buildSystemPrompt(undefined, currentIncidentId()),
       messages: await convertToModelMessages(messages),
       tools,
       stopWhen: isStepCount(8),

@@ -14,6 +14,35 @@ export type Grinch = {
   summary: string;
 };
 
+/**
+ * The Better Stack incident this demo run is linked to. Live: a real incident created on storm
+ * (numeric id, dashboard url). Mock: the scenario id (INC-1207), no url. `errors` collects every
+ * Better Stack failure of this run; none of them ever fails a route.
+ */
+export type BetterStackLink = {
+  source: "live" | "mock";
+  incidentId: string;
+  url: string | null;
+  created: boolean; // we opened it (and so we resolve it)
+  status: "open" | "resolved";
+  commented: boolean; // top-3 causes comment posted on find
+  logsShipped: number; // alerts sent to Better Stack Telemetry
+  errors: string[];
+};
+
+export const MOCK_INCIDENT_ID = "INC-1207";
+
+export const mockLink = (incidentId = MOCK_INCIDENT_ID): BetterStackLink => ({
+  source: "mock",
+  incidentId,
+  url: null,
+  created: false,
+  status: "open",
+  commented: false,
+  logsShipped: 0,
+  errors: [],
+});
+
 export type IncidentState = {
   phase: Phase;
   grinch: Grinch | null;
@@ -22,6 +51,7 @@ export type IncidentState = {
   rolledBackAt: string | null;
   rolledBackChange: string | null;
   note: NoteResult | null;
+  betterstack: BetterStackLink;
 };
 
 export class TransitionError extends Error {
@@ -42,6 +72,7 @@ const initial = (): IncidentState => ({
   rolledBackAt: null,
   rolledBackChange: null,
   note: null,
+  betterstack: mockLink(),
 });
 
 const KEY = Symbol.for("grinch-hunter.incident-state");
@@ -49,7 +80,10 @@ type G = typeof globalThis & { [KEY]?: IncidentState };
 
 function store(): IncidentState {
   const g = globalThis as G;
-  return (g[KEY] ??= initial());
+  const s = (g[KEY] ??= initial());
+  // State saved by an older module version (HMR keeps globalThis) may lack newer fields.
+  if (!s.betterstack) s.betterstack = mockLink();
+  return s;
 }
 
 function save(next: IncidentState): IncidentState {
@@ -61,6 +95,22 @@ const iso = (now: Date) => now.toISOString();
 
 export function getState(): IncidentState {
   return { ...store() };
+}
+
+/**
+ * Id of the Better Stack incident of the current run: the real numeric id when live, else "INC-1207".
+ * Pass it to bstack_incident / getIncident(id) (lib/sources/betterstack.ts) and to /api/incident/rollback.
+ */
+export function currentIncidentId(): string {
+  return store().betterstack.incidentId;
+}
+
+/** Merge into state.betterstack; `error` is appended to errors (kept to the last 10). */
+export function setBetterstack(patch: Partial<Omit<BetterStackLink, "errors">> & { error?: string }): IncidentState {
+  const s = store();
+  const { error, ...rest } = patch;
+  const errors = error ? [...s.betterstack.errors, error].slice(-10) : s.betterstack.errors;
+  return save({ ...s, betterstack: { ...s.betterstack, ...rest, errors } });
 }
 
 /** Any phase → storm. Restarts the clock (re-running the demo without /reset works). */

@@ -1,9 +1,21 @@
 import { z } from "zod";
-import { getAlerts, postIncidentNote, type NoteResult } from "@/lib/sources/betterstack";
+import { sendTelegramCard, updateTelegramCard } from "@/lib/telegram";
+import { demoCard, demoThreadKey } from "@/lib/telegram-messages";
+import type { Alert } from "@/lib/alerts";
+import { shipAlerts } from "@/lib/betterstack/logs";
+import type { Cause } from "@/lib/score";
+import {
+  getAlerts,
+  openDemoIncident,
+  postIncidentNote,
+  resolveDemoIncident,
+  type NoteResult,
+} from "@/lib/sources/betterstack";
 import { pathLookup } from "@/lib/sources/ipfabric";
 import { scenario } from "@/lib/scenario";
 import { alertsForPhase, analyze, failingFlow, grinchForChange } from "./analysis";
 import {
+  MOCK_INCIDENT_ID,
   PHASES,
   TransitionError,
   formatDuration,
@@ -12,6 +24,7 @@ import {
   mttrSeconds,
   reset,
   rollback,
+  setBetterstack,
   setNote,
   startStorm,
   type IncidentState,
@@ -54,7 +67,7 @@ export const RollbackBody = z.object({
 export const TopologyQuery = z.object({ phase: z.enum(PHASES).optional() });
 
 async function storm() {
-  return getAlerts();
+  return getAlerts(getState().betterstack.incidentId);
 }
 
 export async function getIncidentView(now = new Date()): Promise<Result> {
@@ -81,10 +94,86 @@ async function withBody<T>(req: Request, schema: z.ZodType<T>, fn: (body: T) => 
   }
 }
 
+// ---- Better Stack side effects. Each one is best-effort: failures land in state.betterstack.errors.
+
+/** Resolve the run's real incident if we opened it and it is still open. */
+async function closeBetterstack(): Promise<void> {
+  const bs = getState().betterstack;
+  if (bs.source !== "live" || !bs.created || bs.status === "resolved") return;
+  const r = await resolveDemoIncident(bs.incidentId);
+  setBetterstack(r.ok ? { status: "resolved" } : { error: r.error });
+}
+
+const rackOf = (hostname: string) => scenario.devices.find((d) => d.hostname === hostname)?.rack;
+
+async function openBetterstack(alerts: Alert[]): Promise<void> {
+  const devices = new Set(alerts.map((a) => a.device)).size;
+  const services = new Set(alerts.map((a) => a.service)).size;
+  const critical = alerts.filter((a) => a.severity === "critical").length;
+  const opened = await openDemoIncident(
+    {
+      name: scenario.incident.name,
+      summary: `Grinch Hunter demo: alert storm, ${alerts.length} alerts on ${devices} devices`,
+      description: [
+        `**Grinch Hunter demo incident** (scenario \`${scenario.id}\`, site ${scenario.site}). Simulated, safe to ignore.`,
+        "",
+        `${alerts.length} alerts (${critical} critical) across ${devices} devices and ${services} services.`,
+        "Rudolph will post the top causes here, then resolve this incident after a verified rollback.",
+      ].join("\n"),
+    },
+    MOCK_INCIDENT_ID,
+  );
+  setBetterstack({
+    source: opened.source,
+    incidentId: opened.incidentId,
+    url: opened.url,
+    created: opened.source === "live",
+    status: "open",
+    ...(!opened.ok && "error" in opened && opened.error ? { error: opened.error } : {}),
+  });
+  const logs = await shipAlerts(alerts, { incidentId: opened.incidentId, scenarioId: scenario.id, rackOf });
+  setBetterstack({ logsShipped: logs.shipped, ...(logs.error ? { error: logs.error } : {}) });
+}
+
+export function causesMarkdown(causes: Cause[]): string {
+  const top = causes.slice(0, 3).map((c) => {
+    const change = c.changeId ? ` · change \`${c.changeId}\`` : "";
+    return `${c.rank}. **${c.hostname}** (rack ${c.rack}) · ${c.verdict.replace("_", " ")} · ${c.alerts} alerts (${Math.round(c.share * 100)}%)${change}: ${c.reason}`;
+  });
+  return ["**Rudolph: top causes**", "", ...top].join("\n");
+}
+
+async function commentCauses(causes: Cause[]): Promise<void> {
+  const bs = getState().betterstack;
+  if (bs.source !== "live" || bs.commented) return;
+  const r = await postIncidentNote(bs.incidentId, causesMarkdown(causes));
+  setBetterstack(r.ok && r.source === "live" ? { commented: true } : { error: r.error ?? "comment not posted" });
+}
+
+async function endDemoNotification() {
+  const state = getState();
+  if (!state.startedAt || !["storm", "found"].includes(state.phase)) return;
+  const notification = {
+    phase: "ended" as const, name: scenario.incident.name, incidentId: state.betterstack.incidentId,
+    startedAt: state.startedAt, at: new Date().toISOString(), alerts: 0, devices: 0,
+  };
+  await updateTelegramCard(demoCard(notification), demoThreadKey(notification));
+}
+
 export function postStorm(req: Request, now = new Date()): Promise<Result> {
   return withBody(req, EmptyBody, async () => {
-    const state = startStorm(now);
+    await closeBetterstack(); // re-running the storm: close the previous run's real incident first
+    await endDemoNotification();
+    startStorm(now);
     const alerts = await storm();
+    await openBetterstack(alerts);
+    const state = getState();
+    const notification = {
+      phase: "started" as const, name: scenario.incident.name, incidentId: state.betterstack.incidentId,
+      startedAt: state.startedAt!, at: now.toISOString(), alerts: alerts.length,
+      devices: new Set(alerts.map((a) => a.device)).size, url: state.betterstack.url,
+    };
+    await sendTelegramCard(demoCard(notification), demoThreadKey(notification));
     return ok({ state, alertCount: alerts.length, mttrSeconds: 0 });
   });
 }
@@ -94,7 +183,16 @@ export function postFind(req: Request, now = new Date()): Promise<Result> {
     const alerts = await storm();
     const a = analyze(scenario, alerts);
     if (!a.grinch) return fail(422, "Scoring found no root-cause change", { causes: a.causes });
-    const state = markFound(a.grinch, now);
+    markFound(a.grinch, now);
+    await commentCauses(a.causes);
+    const state = getState();
+    const notification = {
+      phase: "found" as const, name: scenario.incident.name, incidentId: state.betterstack.incidentId,
+      startedAt: state.startedAt!, at: now.toISOString(), alerts: alerts.length,
+      devices: new Set(alerts.map((a) => a.device)).size, url: state.betterstack.url,
+      hostname: a.grinch.hostname, rack: a.grinch.rack, changeId: a.grinch.changeId, cause: a.grinch.summary,
+    };
+    await updateTelegramCard(demoCard(notification), demoThreadKey(notification));
     return ok({
       state,
       alertCount: alerts.length,
@@ -155,7 +253,7 @@ export function postRollback(req: Request, now = new Date()): Promise<Result> {
 
     let state = rollback(changeId, target, now);
     const mttr = mttrSeconds(state, now);
-    const incidentId = body.incidentId ?? scenario.incident.id;
+    const incidentId = body.incidentId ?? state.betterstack.incidentId;
     const text = conclusionText(state, alerts.length, flow, mttr);
     let note: NoteResult;
     try {
@@ -163,13 +261,29 @@ export function postRollback(req: Request, now = new Date()): Promise<Result> {
     } catch (e) {
       note = { ok: false, source: "mock", incidentId, error: e instanceof Error ? e.message : String(e) };
     }
-    state = setNote(note);
+    setNote(note);
+    if (!note.ok && note.error) setBetterstack({ error: `note: ${note.error}` });
+    await closeBetterstack();
+    state = getState();
+    const notification = {
+      phase: "recovered" as const, name: scenario.incident.name, incidentId: state.betterstack.incidentId,
+      startedAt: state.startedAt!, at: now.toISOString(), alerts: alerts.length,
+      devices: new Set(alerts.map((a) => a.device)).size, url: state.betterstack.url,
+      hostname: target.hostname, rack: target.rack, changeId, cause: target.summary, seconds: mttr,
+      flow: `${flow.src} → ${flow.dst}:${flow.port}`,
+    };
+    await updateTelegramCard(demoCard(notification), demoThreadKey(notification), true);
     return ok({ state, pathCheck, note, noteText: text, mttrSeconds: mttr, alertCount: 0, alertsCleared: alerts.length });
   });
 }
 
 export function postReset(req: Request): Promise<Result> {
-  return withBody(req, EmptyBody, async () => ok({ state: reset(), alertCount: 0, mttrSeconds: 0 }));
+  return withBody(req, EmptyBody, async () => {
+    await closeBetterstack();
+    await endDemoNotification();
+    const closed = getState().betterstack;
+    return ok({ state: reset(), alertCount: 0, mttrSeconds: 0, closedBetterstack: closed });
+  });
 }
 
 export async function getTopologyView(url: URL): Promise<Result> {

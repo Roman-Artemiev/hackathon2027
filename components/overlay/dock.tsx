@@ -26,6 +26,7 @@ const TONE: Record<string, string> = {
 export function Dock() {
   const [tab, setTab] = useState<"rudolph" | "alerts">("rudolph");
   const phase = useScenario((s) => s.phase);
+  const model = useScenario((s) => (typeof s.server.health?.model === "string" ? s.server.health.model : "grok"));
   const open = phase === "calm" || phase === "rolledBack" ? 0 : 4;
 
   return (
@@ -38,7 +39,7 @@ export function Dock() {
           Alerts
           {open > 0 && <span className="font-mono text-[10px] text-orange-400">{open} open</span>}
         </TabBtn>
-        <span className="ml-auto pr-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white/35">grok-4.3</span>
+        <span className="ml-auto pr-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white/35">{model}</span>
       </div>
       {tab === "rudolph" ? (
         <Chat />

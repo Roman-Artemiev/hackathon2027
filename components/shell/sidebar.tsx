@@ -14,7 +14,7 @@ const NAV: { view: View; icon: typeof LayoutGrid; label: string }[] = [
 ];
 
 export function Sidebar() {
-  const { phase, view, site, setView, setSite } = useScenario();
+  const { phase, view, site, setView, setSite, alertCount } = useScenario();
   const hot = phase === "storm" || phase === "found";
 
   return (
@@ -60,7 +60,7 @@ export function Sidebar() {
             >
               <span className={cn("size-1.5 rounded-full", isHot ? "bg-orange-400 shadow-[0_0_6px_#fb923c]" : "bg-ok/80")} />
               {s.name}
-              <span className={cn("ml-auto font-mono text-[10.5px]", isHot ? "text-orange-400" : "text-white/30")}>{isHot ? "500" : s.meta}</span>
+              <span className={cn("ml-auto font-mono text-[10.5px]", isHot ? "text-orange-400" : "text-white/30")}>{isHot ? alertCount : s.meta}</span>
             </button>
           );
         })}

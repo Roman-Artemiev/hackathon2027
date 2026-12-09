@@ -20,8 +20,7 @@ export const toolImpl = {
   ipf_compare: async ({ before, after }: { before: string; after: string }) => compareSnapshots(before, after),
   ipf_path: async ({ src, dst, port, assumeRollback }: PathInput) => pathLookup(src, dst, { port, assumeRollback }),
   score_changes: async ({ incidentId }: { incidentId: string }) => {
-    void incidentId; // live Better Stack will filter by this
-    const alerts = await getAlerts();
+    const alerts = await getAlerts(incidentId); // live Telemetry storm when complete, else the seeded mock
     const scored = scoreChanges(scenario, alerts);
     return {
       changes: scored.map((s) => ({

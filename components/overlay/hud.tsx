@@ -2,6 +2,7 @@
 
 import { Pause, Play } from "lucide-react";
 import { useEffect, useState } from "react";
+import { formatMttr, useMttr } from "@/lib/client/use-mttr";
 import { layoutFor } from "@/lib/site-layouts";
 import { STEPS, stepIndex, useScenario } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -10,9 +11,14 @@ import { Panel } from "./panel";
 
 const AUTOPLAY_MS = 6000;
 
-/** Title + 3 step tabs. Space plays, 1/2/3 jump, H hunts, R rolls back, Esc resets. */
+/**
+ * Title + 3 step tabs. Space plays, 1/2/3 jump, H hunts, R rolls back, Esc resets.
+ * Every step goes through the server (/api/incident/*); the phase shown is the server's.
+ */
 export function Hud() {
-  const { phase, goTo, reset, site } = useScenario();
+  const { phase, advanceTo, resetDemo, site, alertCount } = useScenario();
+  const pending = useScenario((s) => s.server.pending);
+  const mttr = useMttr();
   const [playing, setPlaying] = useState(false);
   const idx = stepIndex(phase);
   const layout = layoutFor(site);
@@ -22,12 +28,12 @@ export function Hud() {
     const id = setTimeout(
       () => {
         if (idx >= STEPS.length - 1) setPlaying(false);
-        else goTo(STEPS[idx + 1].phase);
+        else void advanceTo(STEPS[idx + 1].phase).then((ok) => ok || setPlaying(false));
       },
       idx < 0 ? 300 : AUTOPLAY_MS,
     );
     return () => clearTimeout(id);
-  }, [playing, idx, goTo]);
+  }, [playing, idx, advanceTo]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -36,19 +42,19 @@ export function Hud() {
       if (k === " ") {
         e.preventDefault();
         setPlaying((p) => !p);
-      } else if (k === "h") goTo("found");
-      else if (k === "r") goTo("rolledBack");
+      } else if (k === "h") void advanceTo("found");
+      else if (k === "r") void advanceTo("rolledBack");
       else if (k === "escape") {
         setPlaying(false);
-        reset();
+        void resetDemo();
       } else {
         const s = STEPS.find((x) => x.key === k);
-        if (s) goTo(s.phase);
+        if (s) void advanceTo(s.phase);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goTo, reset]);
+  }, [advanceTo, resetDemo]);
 
   const stats: [string, string][] =
     site !== "prague-1"
@@ -61,12 +67,12 @@ export function Hud() {
           ]
         : phase === "rolledBack"
           ? [
-              ["0 alerts", "text-ok"],
-              ["MTTR 11 min", "text-ok"],
+              [`${alertCount} alerts`, "text-ok"],
+              [`MTTR ${mttr !== null ? formatMttr(mttr) : "—"}`, "text-ok"],
               ["resolved", "text-grinch"],
             ]
           : [
-              ["500 alerts", "text-alert"],
+              [`${alertCount} alerts`, "text-alert"],
               ["payments down", "text-orange-400"],
             ];
 
@@ -102,9 +108,10 @@ export function Hud() {
           {STEPS.map((s, i) => (
             <button
               key={s.key}
-              onClick={() => goTo(s.phase)}
+              onClick={() => void advanceTo(s.phase)}
+              disabled={pending !== null}
               className={cn(
-                "relative flex h-9 w-[112px] items-center gap-2 rounded-lg px-2.5 text-[13.5px] transition",
+                "relative flex h-9 w-[112px] items-center gap-2 rounded-lg px-2.5 text-[13.5px] transition disabled:cursor-wait",
                 i === idx
                   ? "bg-white/[0.08] text-white"
                   : "text-white/50 hover:bg-white/[0.04] hover:text-white/80",

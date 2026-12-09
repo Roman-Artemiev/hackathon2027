@@ -5,12 +5,14 @@ import { Hud } from "@/components/overlay/hud";
 import { IncidentCard } from "@/components/overlay/incident-card";
 import { Views } from "@/components/overlay/views";
 import { SceneMount } from "@/components/scene/scene-mount";
+import { ServerSync } from "@/components/server-sync";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 
 export default function Home() {
   return (
     <div className="flex h-full">
+      <ServerSync />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />

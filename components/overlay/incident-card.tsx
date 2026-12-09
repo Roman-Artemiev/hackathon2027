@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { incidentLabel } from "@/lib/client/incident";
+import { formatClock, formatMttr, useMttr } from "@/lib/client/use-mttr";
 import { scenario } from "@/lib/scenario";
 import { layoutFor } from "@/lib/site-layouts";
 import { STEPS, stepIndex, useScenario, type Phase } from "@/lib/store";
@@ -47,8 +49,10 @@ export function useCountUp(target: number, ms = 1200) {
 }
 
 export function IncidentCard() {
-  const { phase, alertCount, grinch, site } = useScenario();
+  const { phase, alertCount, grinch, grinchRack, site } = useScenario();
+  const inc = useScenario((s) => s.server.incident);
   const alerts = useCountUp(alertCount);
+  const mttr = useMttr();
   const idx = stepIndex(phase);
   const step = idx >= 0 ? STEPS[idx] : null;
 
@@ -68,14 +72,30 @@ export function IncidentCard() {
     );
   }
 
-  const c = COPY[phase];
+  const c = { ...COPY[phase] };
+  const g = inc?.state.grinch;
+  // Server facts over the scripted copy where we have them.
+  if (phase === "storm") c.body = `${alertCount} alerts in 4 minutes. Timeouts from web-01 and web-02 to db-7-01:5432.`;
+  if (phase === "found" && g) c.title = `Found the Grinch: ${g.hostname}`;
+  if (phase === "rolledBack" && g) {
+    const at = inc?.state.rolledBackAt ? new Date(inc.state.rolledBackAt).toISOString().slice(11, 16) : null;
+    c.body = `${g.hostname} rolled back${at ? ` at ${at} UTC` : ""} (${inc?.state.rolledBackChange ?? g.changeId}). Alerts → ${alertCount}. ${inc?.state.note?.ok ? "Summary written to the Better Stack incident." : "Better Stack note not written."}`;
+  }
+  const rack = grinchRack ?? g?.rack ?? "R7";
+  const incId = inc ? incidentLabel(inc.state.betterstack.incidentId) : scenario.incident.id;
   return (
     <Panel className="shrink-0 p-4">
       <div className="flex items-center justify-between">
         <Eyebrow>
-          Prague-1 <span className="text-white/25">›</span> <span className="text-white/80">F1 · Rack R7</span>
+          Prague-1 <span className="text-white/25">›</span> <span className="text-white/80">F1 · Rack {rack}</span>
         </Eyebrow>
-        <span className="font-mono text-[10.5px] text-white/40">{scenario.incident.id}</span>
+        {inc?.state.betterstack.url ? (
+          <a href={inc.state.betterstack.url} target="_blank" rel="noreferrer" className="pointer-events-auto font-mono text-[10.5px] text-white/50 underline-offset-2 hover:text-white/80 hover:underline">
+            {incId}
+          </a>
+        ) : (
+          <span className="font-mono text-[10.5px] text-white/40">{incId}</span>
+        )}
       </div>
       {step && (
         <div className="mt-2.5 flex items-center gap-2">
@@ -88,7 +108,11 @@ export function IncidentCard() {
       <div className="mt-3 grid grid-cols-3 border-t border-white/[0.07] pt-3">
         <Stat label="Alerts" value={String(alerts)} tone={alerts > 0 ? "text-orange-400" : "text-ok"} />
         <Stat label="Cause" value={grinch ?? (phase === "rolledBack" ? "fixed" : "—")} tone={grinch ? "text-grinch" : phase === "rolledBack" ? "text-ok" : "text-white/50"} />
-        <Stat label="MTTR" value={phase === "rolledBack" ? "11m" : phase === "calm" ? "—" : "04:12"} tone={phase === "rolledBack" ? "text-ok" : "text-alert"} />
+        <Stat
+          label="MTTR"
+          value={mttr === null || phase === "calm" ? "—" : phase === "rolledBack" ? formatMttr(mttr) : formatClock(mttr)}
+          tone={phase === "rolledBack" ? "text-ok" : phase === "calm" ? "text-white/50" : "text-alert"}
+        />
       </div>
     </Panel>
   );

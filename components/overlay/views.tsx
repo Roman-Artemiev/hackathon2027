@@ -4,6 +4,8 @@ import { Check, ChevronRight, Lock, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { allChanges } from "@/lib/changes";
 import { SNAPSHOTS } from "@/lib/ipf/snapshots";
+import { incidentLabel } from "@/lib/client/incident";
+import { formatMttr, useMttr } from "@/lib/client/use-mttr";
 import { scenario } from "@/lib/scenario";
 import { INCIDENT_SNAPSHOT, useScenario } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -38,10 +40,12 @@ export function Views() {
 }
 
 function Incidents() {
-  const { phase, goTo, setView } = useScenario();
+  const { phase, storm, setView } = useScenario();
+  const bs = useScenario((s) => s.server.incident?.state.betterstack);
+  const mttr = useMttr();
   const status = phase === "rolledBack" ? "Resolved" : phase === "calm" ? "—" : phase === "found" ? "Root cause found" : "Investigating";
   const rows = [
-    { id: scenario.incident.id, name: scenario.incident.name, site: "Prague-1", at: "Dec 24 03:00", status, live: phase !== "calm" && phase !== "rolledBack", mttr: phase === "rolledBack" ? "11 min" : "—" },
+    { id: scenario.incident.id, label: bs && phase !== "calm" ? incidentLabel(bs.incidentId) : scenario.incident.id, name: scenario.incident.name, site: "Prague-1", at: "Dec 24 03:00", status, live: phase !== "calm" && phase !== "rolledBack", mttr: phase === "rolledBack" && mttr !== null ? formatMttr(mttr) : "—" },
     { id: "INC-1199", name: "ST0077 running on one WAN link", site: "ST0077", at: "Dec 22 14:12", status: "Monitoring", live: false, mttr: "—" },
     { id: "INC-1184", name: "/var/log full on srv-5-02", site: "Prague-1", at: "Dec 19 09:40", status: "Resolved", live: false, mttr: "26 min" },
     { id: "INC-1171", name: "Guest Wi-Fi DHCP exhausted", site: "HM0012", at: "Dec 15 18:05", status: "Resolved", live: false, mttr: "48 min" },
@@ -54,7 +58,7 @@ function Incidents() {
           <button
             onClick={() => {
               if (r.id === scenario.incident.id) {
-                if (phase === "calm") goTo("storm");
+                if (phase === "calm") void storm();
                 setView("overview");
               }
             }}
@@ -63,7 +67,7 @@ function Incidents() {
             <span className={cn("size-2 shrink-0 rounded-full", r.live ? "bg-alert shadow-[0_0_8px_#ff3b5c]" : r.status === "Monitoring" ? "bg-orange-400" : "bg-ok/70")} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[11px] text-white/45">{r.id}</span>
+                <span className="font-mono text-[11px] text-white/45">{r.label ?? r.id}</span>
                 <span className="truncate text-[13.5px] text-white/90">{r.name}</span>
               </div>
               <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-white/35">
