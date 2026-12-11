@@ -53,7 +53,7 @@ async function resolveMeta(incidentId: string): Promise<Meta> {
       return meta;
     } catch (e) {
       if (isLiveIncidentId(incidentId)) recordError("incidents", redact(`getIncident: ${(e as Error).message}`));
-      console.warn(`[betterstack] live getIncident(${incidentId}) failed, using fallback:`, (e as Error).message);
+      console.warn(`[betterstack] live getIncident(${incidentId}) failed, using fallback:`, redact((e as Error).message));
     }
   }
   const stored = getStoredIncident(incidentId);
@@ -199,7 +199,7 @@ export async function listRecentIncidents(limit = 10): Promise<IncidentSummary[]
       recordOk("incidents");
     } catch (e) {
       recordError("incidents", redact(`listIncidents: ${(e as Error).message}`));
-      console.warn("[betterstack] live listIncidents failed, using fallback:", (e as Error).message);
+      console.warn("[betterstack] live listIncidents failed, using fallback:", redact((e as Error).message));
     }
   }
   if (out.length === 0) {
@@ -234,7 +234,7 @@ export async function postIncidentNote(incidentId: string, text: string): Promis
     await client().createIncidentComment(incidentId.trim(), text);
     return { ok: true, source: "live", incidentId };
   } catch (e) {
-    const error = (e as Error).message;
+    const error = redact((e as Error).message);
     console.warn(`[betterstack] live postIncidentNote(${incidentId}) failed:`, error);
     return { ok: false, source: "mock", incidentId, error };
   }
@@ -264,7 +264,7 @@ export async function openDemoIncident(input: { name: string; summary: string; d
     const inc = await client().createIncident({ requesterEmail: email, ...input });
     return { ok: true, source: "live", incidentId: inc.id, url: incidentDashboardUrl(inc.id, inc.attributes.team_id) };
   } catch (e) {
-    const error = `createIncident failed: ${(e as Error).message}`;
+    const error = `createIncident failed: ${redact((e as Error).message)}`;
     console.warn(`[betterstack] ${error}`);
     return { ok: false, source: "mock", incidentId: mockId, url: null, error };
   }
@@ -280,7 +280,7 @@ export async function resolveDemoIncident(incidentId: string): Promise<ResolveRe
     return { ok: true, source: "live", incidentId };
   } catch (e) {
     if (e instanceof BetterStackError && e.status === 409) return { ok: true, source: "live", incidentId };
-    const error = `resolveIncident(${incidentId}) failed: ${(e as Error).message}`;
+    const error = `resolveIncident(${incidentId}) failed: ${redact((e as Error).message)}`;
     console.warn(`[betterstack] ${error}`);
     return { ok: false, source: "live", incidentId, error };
   }

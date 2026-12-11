@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { z } from "zod";
 
 // Typed Better Stack Uptime API client (server-only). JSON:API responses: { data, pagination }.
@@ -126,7 +127,7 @@ export class BetterStackError extends Error {
     message: string,
     readonly status?: number,
   ) {
-    super(message);
+    super(redact(message));
     this.name = "BetterStackError";
   }
 }
@@ -177,10 +178,10 @@ export function createBetterStackClient(opts: ClientOptions) {
         cache: "no-store",
       });
     } catch (e) {
-      throw new BetterStackError(`Better Stack request failed: ${(e as Error).message}`);
+      throw new BetterStackError(`Better Stack request failed: ${redact((e as Error).message, [opts.token])}`);
     }
     if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
+      const detail = redact(await res.text().catch(() => ""), [opts.token]).replace(/\s+/g, " ").trim().slice(0, 200);
       throw new BetterStackError(`Better Stack ${res.status} on ${method} ${url.pathname}${detail ? `: ${detail}` : ""}`, res.status);
     }
     const parsed = schema.safeParse(await res.json());

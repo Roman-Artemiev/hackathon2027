@@ -9,7 +9,7 @@ import { useScenario } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Answer, CopyButton, useTypewriter } from "./answer";
 import { useChatInbox } from "./inbox";
-import { ModelPicker, useActiveModel, useModel, useRestoreModel } from "./model-badge";
+import { ModelPicker, useActiveModel, useHealth, useModel, useRestoreModel } from "./model-badge";
 import { META, ToolSteps, type ToolCall } from "./tool-trace";
 
 // What people ask on stage, in order: run the hunt, then the questions a judge or manager asks next.
@@ -29,6 +29,7 @@ export const FOLLOW_UPS = [
 ];
 
 export function Chat() {
+  const paused = useHealth()?.paused;
   const [input, setInput] = useState("");
   const { messages, sendMessage, status, stop, error, regenerate, setMessages } = useChat();
   const synced = useRef(new Set<string>());
@@ -115,6 +116,11 @@ export function Chat() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {paused && (
+        <div className="mx-5 mt-3 rounded-xl bg-white/[0.04] px-3 py-2 text-[12px] leading-relaxed text-white/60 ring-1 ring-inset ring-white/10">
+          <span className="font-medium text-white/80">Live AI and phone calls are paused.</span> Rudolph answers from a recorded run on the same data.
+        </div>
+      )}
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div ref={content} className="space-y-5 px-5 py-4">
           {messages.length === 0 && <Empty model={model} onPick={send} />}

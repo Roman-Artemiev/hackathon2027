@@ -20,6 +20,18 @@ const pagination = { first: "x", last: "x", prev: null, next: null, total_count:
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+it("redacts explicit client tokens before truncating provider errors", async () => {
+  const token = "fixture-provider-credential";
+  const client = createBetterStackClient({
+    token,
+    fetch: vi.fn(async () => new Response(`${"!".repeat(195)}${token}`, { status: 401 })),
+  });
+  const error = await client.listIncidents().catch((e: Error) => e);
+  expect(error).toBeInstanceOf(BetterStackError);
+  expect((error as Error).message).not.toContain("fixture");
+  expect((error as Error).message).toContain("***");
+});
+
 function setup(res: Response | (() => Promise<Response>)) {
   const fetch = vi.fn(typeof res === "function" ? res : async () => res);
   const c = createBetterStackClient({ token: "tok", baseUrl: "https://bs.test/", fetch: fetch as unknown as typeof globalThis.fetch });

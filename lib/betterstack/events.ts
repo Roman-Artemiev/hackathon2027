@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { generateAlertStorm, type Alert } from "@/lib/alerts";
 import { scenario } from "@/lib/scenario";
 
@@ -55,7 +56,7 @@ export async function listEvents(f: EventFilters, opts: { config?: QueryConfig |
       recordOk("logsQuery");
       return { source: "live", events: page.events, nextCursor: page.nextOffset === null ? null : encodeCursor(page.nextOffset), total: page.total, errors };
     } catch (e) {
-      const msg = e instanceof BetterStackQueryError ? e.message : `Better Stack query failed: ${(e as Error).message}`;
+      const msg = e instanceof BetterStackQueryError ? e.message : `Better Stack query failed: ${redact((e as Error).message)}`;
       recordError("logsQuery", msg);
       errors.push(msg);
     }

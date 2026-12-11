@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { z } from "zod";
 import { generateAlertStorm } from "@/lib/alerts";
 import { createBetterStackClient, incidentDashboardUrl } from "@/lib/betterstack/client";
@@ -53,7 +54,7 @@ async function attachStorm(incidentId: string, now: Date): Promise<Result> {
     const inc = await createBetterStackClient({ token: env.betterstack.token! }).getIncident(incidentId);
     url = incidentDashboardUrl(inc.id, inc.attributes.team_id);
   } catch (e) {
-    return { status: 404, body: { error: `Better Stack incident ${incidentId} not found or not readable: ${(e as Error).message}` } };
+    return { status: 404, body: { error: `Better Stack incident ${incidentId} not found or not readable: ${redact((e as Error).message)}` } };
   }
   const prev = getState().betterstack;
   if (prev.source === "live" && prev.created && prev.status !== "resolved" && prev.incidentId !== incidentId) {

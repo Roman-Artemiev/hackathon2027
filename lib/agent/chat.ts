@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { createXai } from "@ai-sdk/xai";
 import {
   convertToModelMessages,
@@ -10,6 +11,7 @@ import {
   type UIMessageStreamWriter,
 } from "ai";
 import { env } from "@/lib/env";
+import { paidPaused } from "@/lib/paused";
 import { chatMode, replayDelayMs } from "./mode";
 import { currentIncidentId } from "@/lib/incident/state";
 import { buildSystemPrompt } from "./prompt";
@@ -55,7 +57,7 @@ export function liveStream(messages: UIMessage[], signal?: AbortSignal, model?: 
       writer.write({ type: "start" });
       const failure = await pipeLive(writer, messages, signal, model);
       if (failure !== undefined && !signal?.aborted) {
-        console.warn("[chat] Grok failed, falling back to replay:", failure);
+        console.warn("[chat] Grok failed, falling back to replay:", redact(failure instanceof Error ? failure.message : String(failure)));
         await writeReplay(writer, { delayMs: replayDelayMs(), note: FALLBACK_NOTE, signal });
       }
       writer.write({ type: "finish", finishReason: "stop" });
@@ -95,6 +97,9 @@ async function pipeLive(
       tools,
       stopWhen: isStepCount(8),
       maxRetries: 1,
+      // The SDK's default handler logs the raw provider error object.
+      // pipeLive handles failures and emits a redacted diagnostic below.
+      onError: () => {},
       abortSignal: signal ? AbortSignal.any([signal, watchdog.signal]) : watchdog.signal,
     });
     const reader = toUIMessageStream({
@@ -103,7 +108,7 @@ async function pipeLive(
       sendFinish: false,
       onError: (e) => {
         lastError = e;
-        return e instanceof Error ? e.message : String(e);
+        return redact(e instanceof Error ? e.message : String(e));
       },
     }).getReader();
 
@@ -128,7 +133,7 @@ async function pipeLive(
       if (chunk.type === "finish-step") stepOpen = false;
       if (chunk.type === "text-start") openText.add(chunk.id);
       if (chunk.type === "text-end") openText.delete(chunk.id);
-      writer.write(chunk);
+      writer.write(chunk.type === "tool-output-error" ? { ...chunk, errorText: redact(chunk.errorText) } : chunk);
     }
   } catch (e) {
     failure ??= e ?? new Error("unknown Grok error");
@@ -145,5 +150,5 @@ async function pipeLive(
 
 /** forceReplay: the UI's guided demo asks for the scripted run so its 30 s timing is deterministic. */
 export function chatStream(messages: UIMessage[], signal?: AbortSignal, forceReplay = false, model?: string) {
-  return forceReplay || chatMode() === "replay" ? replayStream(signal) : liveStream(messages, signal, model);
+  return forceReplay || paidPaused() || chatMode() === "replay" ? replayStream(signal) : liveStream(messages, signal, model);
 }

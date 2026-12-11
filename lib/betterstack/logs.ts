@@ -71,7 +71,7 @@ export async function shipAlerts(
   let shipped = 0;
   let batches = 0;
   const failed = (message: string): ShipResult => {
-    const error = redact(message);
+    const error = redact(message, [config.token]);
     recordError("logsIngest", error);
     return { ok: false, skipped: false, shipped, batches, error };
   };

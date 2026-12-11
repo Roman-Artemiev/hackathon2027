@@ -145,6 +145,18 @@ describe("normalization", () => {
 });
 
 describe("queryEvents / listEvents", () => {
+  it("redacts explicit query credentials and Basic auth before truncating errors", async () => {
+    const user = "fixture-query-user";
+    const password = "fixture-query-password";
+    const basic = Buffer.from(`${user}:${password}`).toString("base64");
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ exception: `${"!".repeat(195)}${password} ${basic}` }), { status: 401 }));
+    const error = await queryEvents(base, { config: { ...config, user, password }, fetch: fetch as never }).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(BetterStackQueryError);
+    expect((error as Error).message).not.toContain("fixture");
+    expect((error as Error).message).not.toContain(basic);
+    expect((error as Error).message).toContain("***");
+  });
+
   it("returns normalized rows, total and next offset", async () => {
     const f = okFetch(rowsBody(alerts.slice(0, 100), "42", 500));
     const r = await queryEvents(base, { config, fetch: f as never });

@@ -10,7 +10,7 @@ const T = { Authorization: `Bearer ${process.env.TELNYX_API_KEY}` };
 async function tx(path, init = {}) {
   const r = await fetch(`https://api.telnyx.com/v2${path}`, { ...init, headers: { ...T, ...(init.headers ?? {}) } });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`${path} ${r.status} ${JSON.stringify(body.errors ?? body)}`);
+  if (!r.ok) throw new Error(`${path} ${r.status} upstream request failed`);
   return body.data;
 }
 
@@ -22,7 +22,7 @@ const tts = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE}?ou
   headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY, "content-type": "application/json" },
   body: JSON.stringify({ text: TEXT, model_id: "eleven_multilingual_v2" }),
 });
-if (!tts.ok) throw new Error(`elevenlabs ${tts.status} ${await tts.text()}`);
+if (!tts.ok) throw new Error(`elevenlabs ${tts.status} upstream request failed`);
 const mp3 = new Blob([await tts.arrayBuffer()], { type: "audio/mpeg" });
 console.log("tts ok", mp3.size, "bytes");
 

@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { env, live } from "@/lib/env";
 import { handleIpf } from "@/lib/ipf/api";
 import { diffLines, sectionOf } from "@/lib/ipf/diff";
@@ -59,7 +60,7 @@ function liveTransport(baseUrl: string, token: string): Transport {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
     });
-    if (!res.ok) throw new IpfError(res.status, `IPF ${method} /${path} → ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw new IpfError(res.status, `IPF ${method} /${path} → ${res.status} ${redact(await res.text(), [token]).slice(0, 200)}`);
     return res;
   };
   return {
@@ -76,7 +77,7 @@ async function withIpf<T>(label: string, fn: (t: Transport) => Promise<T>): Prom
     try {
       return { ...(await fn(liveTransport(env.ipf.url, env.ipf.token))), source: "live" as const };
     } catch (e) {
-      console.warn(`[ipfabric] live ${label} failed, falling back to mock:`, e instanceof Error ? e.message : e);
+      console.warn(`[ipfabric] live ${label} failed, falling back to mock:`, redact(e instanceof Error ? e.message : String(e)));
     }
   }
   return { ...(await fn(mockTransport)), source: "mock" as const };

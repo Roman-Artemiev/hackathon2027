@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public ElevenLabs voice identifier misread after an empty API key"
+regexTarget = "secret"
+regexes = ['''^ELEVENLABS_VOICE_ID=uDsPstFWFBUXjIBimV7s$''']

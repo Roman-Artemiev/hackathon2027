@@ -3,6 +3,7 @@ import { queryConfig } from "@/lib/betterstack/query";
 import { integrationStatus } from "@/lib/betterstack/status";
 import { env, live } from "@/lib/env";
 import { getAlertsStatus } from "@/lib/sources/betterstack";
+import { paidPaused } from "@/lib/paused";
 
 export type ChatMode = "live" | "replay";
 
@@ -57,6 +58,7 @@ export function health() {
     ok: true,
     // Flat strings kept for existing clients (header badges, backend console).
     xai: chatMode(),
+    paused: paidPaused(),
     betterstack: live.betterstack ? "live" : "mock",
     ipf: live.ipf ? "live" : "mock",
     model: env.xai.model,

@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { z } from "zod";
 import { sendTelegramCard, updateTelegramCard } from "@/lib/telegram";
 import { demoCard, demoThreadKey } from "@/lib/telegram-messages";
@@ -245,7 +246,7 @@ export function postRollback(req: Request, now = new Date()): Promise<Result> {
     try {
       pathCheck = await pathLookup(flow.src, flow.dst, { port: flow.port, assumeRollback: changeId });
     } catch (e) {
-      return fail(502, "Path check failed", { detail: e instanceof Error ? e.message : String(e) });
+      return fail(502, "Path check failed", { detail: redact(e instanceof Error ? e.message : String(e)) });
     }
     if (pathCheck.status !== "ok") {
       return fail(409, `Rolling back ${changeId} does not fix ${flow.src} -> ${flow.dst}:${flow.port}`, { pathCheck, state: current });
@@ -259,7 +260,7 @@ export function postRollback(req: Request, now = new Date()): Promise<Result> {
     try {
       note = await postIncidentNote(incidentId, text);
     } catch (e) {
-      note = { ok: false, source: "mock", incidentId, error: e instanceof Error ? e.message : String(e) };
+      note = { ok: false, source: "mock", incidentId, error: redact(e instanceof Error ? e.message : String(e)) };
     }
     setNote(note);
     if (!note.ok && note.error) setBetterstack({ error: `note: ${note.error}` });

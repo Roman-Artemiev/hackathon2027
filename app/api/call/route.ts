@@ -1,3 +1,5 @@
+import { redact } from "@/lib/redact";
+import { paidPaused } from "@/lib/paused";
 import { cachedScript, callConfig, callStatus, hangupCall, maskNumber, placeCall, warmCall, type CallPhase } from "@/lib/call";
 
 export const maxDuration = 60;
@@ -17,9 +19,9 @@ export async function GET(req: Request) {
       return Response.json({ warm: true, ms: Date.now() - t0 });
     }
     const c = callConfig();
-    return Response.json({ script: await cachedScript(phase), to: c.to ? maskNumber(c.to) : null, ready: !!(c.to && c.telnyx && c.eleven) });
+    return Response.json({ script: await cachedScript(phase), to: c.to ? maskNumber(c.to) : null, ready: !paidPaused() && !!(c.to && c.telnyx && c.eleven), paused: paidPaused() });
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    return Response.json({ error: redact(e instanceof Error ? e.message : String(e)) }, { status: 502 });
   }
 }
 
@@ -27,12 +29,13 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const { phase }: { phase?: string } = await req.json().catch(() => ({}));
   const p = PHASES.find((x) => x === phase) ?? "found";
+  if (paidPaused()) return Response.json({ paused: true, script: await cachedScript(p).catch(() => null) });
   try {
     const script = await cachedScript(p);
     const { callId, to } = await placeCall(script);
     return Response.json({ callId, to: maskNumber(to), script });
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    return Response.json({ error: redact(e instanceof Error ? e.message : String(e)) }, { status: 502 });
   }
 }
 
@@ -44,6 +47,6 @@ export async function DELETE(req: Request) {
     await hangupCall(id);
     return Response.json({ ok: true });
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    return Response.json({ error: redact(e instanceof Error ? e.message : String(e)) }, { status: 502 });
   }
 }

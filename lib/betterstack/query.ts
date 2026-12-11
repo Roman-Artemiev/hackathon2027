@@ -94,7 +94,7 @@ export async function resolveTable(config: QueryConfig, doFetch: typeof fetch = 
     return table;
   } catch (e) {
     if (e instanceof BetterStackQueryError) throw e;
-    return fail(`sources API failed: ${(e as Error).message}`);
+    return fail(`sources API failed: ${redact((e as Error).message)}`);
   }
 }
 
@@ -214,6 +214,7 @@ export function normalizeRow(row: EventRow, index = 0): Alert {
 export type EventsPage = { events: Alert[]; total?: number; nextOffset: number | null };
 
 export async function runQuery(config: QueryConfig, q: BuiltQuery, doFetch: typeof fetch = fetch): Promise<EventRow[]> {
+  const credentials = [config.user, config.password, Buffer.from(`${config.user}:${config.password}`).toString("base64")];
   const url = new URL(config.url);
   url.searchParams.set("max_execution_time", String(Math.ceil(config.timeoutMs / 1000)));
   for (const [k, v] of Object.entries(q.params)) url.searchParams.set(`param_${k}`, v);
@@ -230,7 +231,7 @@ export async function runQuery(config: QueryConfig, q: BuiltQuery, doFetch: type
       cache: "no-store",
     });
   } catch (e) {
-    throw new BetterStackQueryError(`Better Stack query failed: ${(e as Error).message}`);
+    throw new BetterStackQueryError(`Better Stack query failed: ${redact((e as Error).message, credentials)}`);
   }
   const text = await res.text();
   if (!res.ok) {
@@ -238,7 +239,7 @@ export async function runQuery(config: QueryConfig, q: BuiltQuery, doFetch: type
     try {
       detail = (JSON.parse(text) as { exception?: string }).exception ?? text;
     } catch {}
-    throw new BetterStackQueryError(`Better Stack query ${res.status}: ${detail.replace(/\s+/g, " ").trim().slice(0, 200)}`, res.status);
+    throw new BetterStackQueryError(`Better Stack query ${res.status}: ${redact(detail, credentials).replace(/\s+/g, " ").trim().slice(0, 200)}`, res.status);
   }
   const rows: EventRow[] = [];
   for (const line of text.split("\n")) {
@@ -249,7 +250,7 @@ export async function runQuery(config: QueryConfig, q: BuiltQuery, doFetch: type
     } catch {
       throw new BetterStackQueryError("Better Stack query returned a non-JSON row");
     }
-    if (row && typeof row === "object" && "exception" in row) throw new BetterStackQueryError(`Better Stack query: ${String((row as { exception: unknown }).exception).slice(0, 200)}`);
+    if (row && typeof row === "object" && "exception" in row) throw new BetterStackQueryError(`Better Stack query: ${redact(String((row as { exception: unknown }).exception), credentials).slice(0, 200)}`);
     rows.push(row as EventRow);
   }
   return rows;

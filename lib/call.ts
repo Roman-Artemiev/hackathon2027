@@ -1,6 +1,7 @@
 // Rudolph phones the on-call engineer: ElevenLabs voice → 16 kHz WAV → Telnyx media → outbound call. Server-only.
 import { toolImpl } from "@/lib/agent/tools";
 import { scenario } from "@/lib/scenario";
+import { paidPaused } from "@/lib/paused";
 
 const read = (k: string) => process.env[k]?.trim() || undefined;
 
@@ -41,7 +42,7 @@ export async function callScript(phase: CallPhase = "found"): Promise<string> {
 async function tx<T = Record<string, unknown>>(key: string, path: string, init: RequestInit = {}): Promise<T> {
   const r = await fetch(`https://api.telnyx.com/v2${path}`, { ...init, headers: { Authorization: `Bearer ${key}`, ...(init.headers ?? {}) } });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Telnyx ${path} ${r.status}: ${JSON.stringify(body.errors ?? body).slice(0, 300)}`);
+  if (!r.ok) throw new Error(`Telnyx ${path} ${r.status}: upstream request failed`);
   return body.data as T;
 }
 
@@ -76,7 +77,7 @@ export async function speak(text: string, voice: string, key: string): Promise<{
       voice_settings: { stability: 0.8, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.05 },
     }),
   });
-  if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) throw new Error(`ElevenLabs ${r.status}: upstream request failed`);
   const pcm = trimSilence(new Uint8Array(await r.arrayBuffer()));
   const head = new DataView(new ArrayBuffer(44));
   const tag = (o: number, t: string) => [...t].forEach((ch, i) => head.setUint8(o + i, ch.charCodeAt(0)));
@@ -126,6 +127,7 @@ const AUDIO_TTL = 45 * 60_000;
 
 /** TTS + upload to Telnyx media storage, once per script. Clicking "Call" then only has to dial. */
 function prepare(text: string): Promise<Prepared> {
+  if (paidPaused()) return Promise.reject(new Error("Calls are paused (PAID_APIS is not on)"));
   const hit = audio.get(text);
   if (hit && Date.now() - hit.at < AUDIO_TTL) return hit.ready;
   const c = callConfig();
@@ -159,6 +161,7 @@ export function cachedScript(phase: CallPhase): Promise<string> {
 
 /** Pre-build everything for this phase (script, voice, upload, app id) so the call goes out the moment it's clicked. */
 export async function warmCall(phase: CallPhase): Promise<void> {
+  if (paidPaused()) return;
   const c = callConfig();
   if (!c.to || !c.telnyx || !c.eleven) return;
   await Promise.all([cachedScript(phase).then(prepare), connectionId(c.telnyx)]);
@@ -166,6 +169,7 @@ export async function warmCall(phase: CallPhase): Promise<void> {
 
 /** Dial the configured number and play `text` (pre-warmed audio when available). Returns the Telnyx call id. */
 export async function placeCall(text: string): Promise<{ callId: string; to: string }> {
+  if (paidPaused()) throw new Error("Calls are paused (PAID_APIS is not on)");
   const c = callConfig();
   if (!c.to) throw new Error("CALL_TO_NUMBER is not set");
   if (!c.telnyx || !c.eleven) throw new Error("TELNYX_API_KEY or ELEVENLABS_API_KEY missing");

@@ -6,7 +6,7 @@ import { Check, ChevronDown } from "@/components/icons";
 import { DEFAULT_MODEL, MODELS, isModelId, modelLabel, type ModelId } from "@/lib/agent/models";
 import { cn } from "@/lib/utils";
 
-type Health = { xai: "live" | "replay"; model: string };
+type Health = { xai: "live" | "replay"; model: string; paused?: boolean };
 
 let cached: Promise<Health | null> | null = null;
 const loadHealth = () =>

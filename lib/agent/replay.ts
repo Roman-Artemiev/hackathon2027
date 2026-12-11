@@ -1,3 +1,4 @@
+import { redact } from "@/lib/redact";
 import { currentIncidentId } from "@/lib/incident/state";
 import type { UIMessageStreamWriter } from "ai";
 import type { Alert } from "@/lib/alerts";
@@ -141,7 +142,7 @@ export async function writeReplay(
       writer.write({ type: "tool-output-available", toolCallId, output });
       return output;
     } catch (e) {
-      writer.write({ type: "tool-output-error", toolCallId, errorText: e instanceof Error ? e.message : String(e) });
+      writer.write({ type: "tool-output-error", toolCallId, errorText: redact(e instanceof Error ? e.message : String(e)) });
       throw e;
     } finally {
       writer.write({ type: "finish-step" });

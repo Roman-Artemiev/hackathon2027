@@ -30,6 +30,11 @@ export function CallButton() {
       const r = await fetch("/api/call", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phase: as }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      if (j.paused) {
+        toast.info("Calls are paused", { description: j.script ? `Rudolph would say: “${j.script}”` : "Phone calls are turned off for now." });
+        setState("idle");
+        return;
+      }
       toast.success(`Rudolph is calling ${j.to}`, { description: "Pick up for a short incident summary." });
       callId.current = j.callId;
       setState("live");

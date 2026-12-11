@@ -13,6 +13,8 @@ npm run demo                 # build + start (use this for the pitch)
 
 ## Layout
 
+Credential checks: install [Gitleaks v8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), then run `npm run secrets:check`. This scans all local Git refs and reflogs plus tracked and non-ignored source files. GitHub Actions runs it on pushes and pull requests with full history. Keep real credentials in ignored `.env.local` or deployment secrets, never `NEXT_PUBLIC_*`. The only scanner exception is an exact public ElevenLabs voice identifier. If a credential is ever committed, revoke/rotate it with its provider first; removing it from Git cannot invalidate copies.
+
 Open `/backend` (or click **Test backend** in the header) for the API playground: editable requests for health, incidents, test webhooks and the IP Fabric mock, with status codes, timing, raw responses and agent chat. Optional mock/webhook credentials can be entered in the console when configured on the server.
 
 - `data/scenario.json`: the contract (devices, snapshots, changes + diff, alert groups). Change only together.
